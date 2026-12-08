@@ -7,6 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "config:check": "tsx scripts/config-check.ts",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate deploy",
     "postinstall": "prisma generate"
   },
   "prisma": {

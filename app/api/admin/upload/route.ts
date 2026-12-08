@@ -4,10 +4,14 @@ import { randomUUID } from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { auth } from "@/auth";
 import { AuthorizationError, requireRole } from "@/lib/auth-guard";
+import { getSupabaseStorageConfig } from "@/lib/env";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-const supabase = createClient(supabaseUrl, supabaseKey);
+// Cliente perezoso: si falta configuración, el error lo explica el
+// primer uso en lugar de fallar con un 500 opaco al importar el módulo.
+function getSupabase() {
+  const { url, serviceRoleKey } = getSupabaseStorageConfig();
+  return createClient(url, serviceRoleKey);
+}
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
@@ -79,6 +83,7 @@ export async function POST(req: Request) {
     }
 
     const fileName = `${randomUUID()}.${extension}`;
+    const supabase = getSupabase();
 
     const { error } = await supabase.storage.from(bucket).upload(fileName, file);
 

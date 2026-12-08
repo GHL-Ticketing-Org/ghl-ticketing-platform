@@ -14,6 +14,7 @@ import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-guard";
 import { getLimaDate } from "@/lib/dates";
+import { getGmailConfig, readEnv } from "@/lib/env";
 import { syncOrderToSheetsById } from "@/lib/google-sheets";
 import { resolveActorName } from "@/lib/audit-actor";
 import { runAfterResponse } from "@/lib/after-response";
@@ -34,12 +35,14 @@ export async function sendToAccounting(formData: FormData) {
     if (!order) return { success: false, error: "Orden no encontrada." };
     if (!voucherFile) return { success: false, error: "Debes adjuntar un voucher." };
 
-    const ACCOUNTING_EMAIL = "ghlpuno.ti@gmail.com";
-    const COMPANY_EMAIL = process.env.GMAIL_USER;
+    // Correo de contabilidad configurable; se conserva el valor histórico
+    // como fallback para no romper el flujo actual.
+    const ACCOUNTING_EMAIL = readEnv("ACCOUNTING_EMAIL") ?? "ghlpuno.ti@gmail.com";
+    const { user: COMPANY_EMAIL, pass: gmailPass } = getGmailConfig();
 
     const transporter = nodemailer.createTransport({
       service: "gmail",
-      auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+      auth: { user: COMPANY_EMAIL, pass: gmailPass },
     });
 
     // Convertir el archivo a buffer para adjuntarlo

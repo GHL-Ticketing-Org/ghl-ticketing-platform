@@ -9,6 +9,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getSupabaseStorageConfig } from "@/lib/env";
 
 const VENUES_BUCKET = "venues";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -94,12 +95,15 @@ export async function uploadVenueImages(files: File[]) {
   const images = files.filter((file) => file instanceof File && file.size > 0);
   if (images.length === 0) return [] as string[];
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!supabaseUrl || !supabaseKey) {
+  let supabaseUrl: string;
+  let supabaseKey: string;
+  try {
+    ({ url: supabaseUrl, serviceRoleKey: supabaseKey } = getSupabaseStorageConfig());
+  } catch (error) {
     throw new Error(
-      "La configuración de almacenamiento no está disponible. Contacta al administrador."
+      `La configuración de almacenamiento no está disponible: ${
+        error instanceof Error ? error.message : "variables de Supabase ausentes"
+      }`
     );
   }
 

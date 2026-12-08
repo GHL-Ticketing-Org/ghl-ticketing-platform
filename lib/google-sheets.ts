@@ -13,6 +13,12 @@ import {
   formatSecurityScanRequirement,
   resolveDoorValidation,
 } from "@/lib/payment-summary";
+import { getGoogleSheetsConfig } from "@/lib/env";
+import {
+  getSheetsErrorStatus,
+  isRetryableSheetsError,
+  toSheetsError,
+} from "@/lib/google-sheets-errors";
 
 // --- UTILIDAD DE FECHA Y HORA EXACTA LIMA (GMT-5: DD/MM/YYYY HH:MM:SS) ---
 // Delegado en la utilidad global para que Sheets, PDFs, correos y
@@ -338,91 +344,61 @@ export interface SheetRowPayload {
 }
 
 // --- AUTENTICACIÓN GOOGLE SHEETS ---
-function buildAuth() {
-  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
-  if (!raw) {
-    throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON no configurado");
-  }
+// La autenticación es perezosa (lazy): así el build no falla si la
+// variable no está presente en el entorno de compilación, y el error
+// aparece solo cuando se usa Sheets, con un mensaje accionable.
+type SheetsAuth = InstanceType<typeof google.auth.GoogleAuth>;
 
-  let credentials: {
-    type?: string;
-    client_email?: string;
-    private_key?: string;
-    private_key_id?: string;
-    project_id?: string;
-  };
-  try {
-    credentials = JSON.parse(raw);
-  } catch {
-    throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON no es un JSON válido");
-  }
+let cachedSheetsAuth: SheetsAuth | null = null;
 
-  return new google.auth.GoogleAuth({
-    credentials,
-    scopes: ["https://www.googleapis.com/auth/spreadsheets"],
+function buildAuth(): SheetsAuth {
+  const { credentials } = getGoogleSheetsConfig();
+  const scopes = ["https://www.googleapis.com/auth/spreadsheets"];
+
+  // google-auth-library v11 deprecó `credentials` en GoogleAuth:
+  // construimos el cliente JWT explícitamente y lo pasamos como authClient.
+  const jwt = new google.auth.JWT({
+    email: credentials.client_email,
+    key: credentials.private_key,
+    scopes,
   });
+
+  return new google.auth.GoogleAuth({ authClient: jwt, scopes });
 }
 
-const auth = buildAuth();
+function getAuth(): SheetsAuth {
+  if (!cachedSheetsAuth) {
+    cachedSheetsAuth = buildAuth();
+  }
+  return cachedSheetsAuth;
+}
 
 export async function getSheetsClient(): Promise<sheets_v4.Sheets> {
-  return google.sheets({ version: "v4", auth });
+  return google.sheets({ version: "v4", auth: getAuth() });
 }
 
 export function getSpreadsheetId(): string {
-  const id = process.env.GOOGLE_SHEET_ID;
-  if (!id) {
-    throw new Error("Variable de entorno GOOGLE_SHEET_ID no configurada.");
-  }
-  return id;
+  return getGoogleSheetsConfig().spreadsheetId;
 }
 
 // --- REINTENTOS CON BACKOFF EXPONENCIAL --------------------------------
 // Google Sheets devuelve 429 (rateLimitExceeded) y 5xx de forma
 // transitoria. Reintentamos solo esos casos; los errores de validación
-// (400/403/404) se propagan de inmediato.
+// (400/403/404) se propagan de inmediato con un mensaje accionable.
 const SHEETS_MAX_ATTEMPTS = 4;
 const SHEETS_BASE_RETRY_DELAY_MS = 300;
 
-function getSheetsErrorStatus(error: unknown): number | null {
-  const candidate = error as {
-    code?: number | string;
-    status?: number;
-    response?: { status?: number };
-  };
-
-  const raw =
-    candidate?.response?.status ??
-    candidate?.status ??
-    (typeof candidate?.code === "number" ? candidate.code : Number(candidate?.code));
-
-  return Number.isFinite(raw) ? Number(raw) : null;
-}
-
-function isRetryableSheetsError(error: unknown): boolean {
-  const status = getSheetsErrorStatus(error);
-  if (status !== null && [408, 429, 500, 502, 503, 504].includes(status)) {
-    return true;
+function sheetsErrorContext(tabName?: string) {
+  let spreadsheetId: string | undefined;
+  let clientEmail: string | undefined;
+  try {
+    const resolved = getGoogleSheetsConfig();
+    spreadsheetId = resolved.spreadsheetId;
+    clientEmail = resolved.clientEmail;
+  } catch {
+    // Si falta configuración, el error original ya es suficientemente claro.
   }
-
-  const message = (
-    error instanceof Error ? error.message : String(error ?? "")
-  ).toLowerCase();
-
-  return [
-    "rate limit",
-    "ratelimit",
-    "quota",
-    "backend error",
-    "backenderror",
-    "internal error",
-    "internalerror",
-    "timeout",
-    "timed out",
-    "deadline exceeded",
-    "temporarily unavailable",
-    "service unavailable",
-  ].some((pattern) => message.includes(pattern));
+  return { spreadsheetId, clientEmail, tabName };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -431,7 +407,8 @@ function sleep(ms: number): Promise<void> {
 
 export async function withSheetsRetry<T>(
   operation: () => Promise<T>,
-  label: string
+  label: string,
+  tabName?: string
 ): Promise<T> {
   let attempt = 0;
 
@@ -442,7 +419,7 @@ export async function withSheetsRetry<T>(
       attempt += 1;
 
       if (attempt >= SHEETS_MAX_ATTEMPTS || !isRetryableSheetsError(error)) {
-        throw error;
+        throw toSheetsError(error, sheetsErrorContext(tabName));
       }
 
       const delay =
@@ -460,6 +437,16 @@ export async function withSheetsRetry<T>(
 
 // --- CREACIÓN Y FORMATEO COMPLETO DE PESTAÑAS (DATA WAREHOUSE) ---
 export async function ensureSheetTabs(): Promise<{
+  sheetIds: Record<string, number>;
+}> {
+  try {
+    return await ensureSheetTabsInternal();
+  } catch (error) {
+    throw toSheetsError(error, sheetsErrorContext());
+  }
+}
+
+async function ensureSheetTabsInternal(): Promise<{
   sheetIds: Record<string, number>;
 }> {
   const sheets = await getSheetsClient();
@@ -838,12 +825,16 @@ export async function renderExecutiveDashboard(): Promise<void> {
 
   // Escribir datos
   const totalRows = values.length;
-  await sheets.spreadsheets.values.update({
-    spreadsheetId,
-    range: `'DASHBOARD'!A1:H${totalRows}`,
-    valueInputOption: "USER_ENTERED",
-    requestBody: { values },
-  });
+  try {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `'DASHBOARD'!A1:H${totalRows}`,
+      valueInputOption: "USER_ENTERED",
+      requestBody: { values },
+    });
+  } catch (error) {
+    throw toSheetsError(error, sheetsErrorContext(SHEET_TABS.DASHBOARD.name));
+  }
 
   // 2. Dar formato visual Premium al Dashboard
   const dashRequests: sheets_v4.Schema$Request[] = [];
@@ -1576,12 +1567,15 @@ export async function upsertRowsBatch(
             data,
           },
         }),
-      "batchUpdate de filas"
+      "batchUpdate de filas",
+      SHEET_TABS[entries[0]?.tabKey]?.name
     );
   } catch (error) {
     // Si la pestaña desapareció o cambió su estructura, forzamos que el
     // siguiente intento vuelva a crearla/verificarla.
-    const status = getSheetsErrorStatus(error);
+    const status =
+      getSheetsErrorStatus(error) ??
+      getSheetsErrorStatus((error as { cause?: unknown })?.cause);
     if (status === 400 || status === 404) {
       invalidateSheetTabsCache();
     }

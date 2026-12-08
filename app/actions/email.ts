@@ -25,6 +25,7 @@
 import nodemailer from "nodemailer";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
+import { getGmailConfig } from "@/lib/env";
 import { buildTicketUrl, buildOrderUrl, buildTicketQrUrl } from "@/lib/access-tokens";
 import { getPublicAppUrl } from "@/lib/app-url";
 import { getPaymentSummary } from "@/lib/payment-summary";
@@ -53,8 +54,8 @@ function getTransporter(): nodemailer.Transporter {
     return globalForNodemailer.nodemailerTransporter;
   }
 
-  const user = process.env.GMAIL_USER?.trim();
-  const pass = process.env.GMAIL_APP_PASSWORD?.trim();
+  // EnvError con detalle si falta GMAIL_USER / GMAIL_APP_PASSWORD.
+  const { user, pass } = getGmailConfig();
 
   const transporter = nodemailer.createTransport({
     service: "gmail",

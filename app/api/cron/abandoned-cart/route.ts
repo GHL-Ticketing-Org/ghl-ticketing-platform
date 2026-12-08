@@ -10,6 +10,7 @@ import nodemailer from "nodemailer";
 import { formatPrice } from "@/lib/utils";
 import { buildOrderUrl } from "@/lib/access-tokens";
 import { getPublicAppUrl } from "@/lib/app-url";
+import { getGmailConfig } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -49,11 +50,13 @@ export async function GET(req: Request) {
       });
     }
 
+    const { user: gmailUser, pass: gmailPass } = getGmailConfig();
+
     const transporter = nodemailer.createTransport({
       service: "gmail",
       auth: {
-        user: process.env.GMAIL_USER,
-        pass: process.env.GMAIL_APP_PASSWORD,
+        user: gmailUser,
+        pass: gmailPass,
       },
     });
 
@@ -119,7 +122,7 @@ export async function GET(req: Request) {
         `;
 
         await transporter.sendMail({
-          from: `"GHL Lago Titicaca" <${process.env.GMAIL_USER}>`,
+          from: `"GHL Lago Titicaca" <${gmailUser}>`,
           to: order.buyerEmail,
           subject: `¿Aún deseas tus entradas para ${order.event.title}? Tu reserva está esperando`,
           html,

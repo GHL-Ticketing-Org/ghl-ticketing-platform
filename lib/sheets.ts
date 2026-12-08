@@ -1,37 +1,34 @@
 // lib/sheets.ts
 // ============================================================
 // SERVICIO DE SINCRONIZACIÓN CON GOOGLE SHEETS Y COLA DE REINTENTOS
+//
+// Usa la configuración central (lib/env) y autenticación perezosa:
+// si falta GOOGLE_SERVICE_ACCOUNT_JSON o el Sheet no está compartido
+// con la Service Account, el error lo explica con claridad.
 // ============================================================
 
 import { prisma } from "@/lib/prisma";
 import { google } from "googleapis";
+import { getGoogleSheetsConfig } from "@/lib/env";
+import { toSheetsError } from "@/lib/google-sheets-errors";
 
-function buildAuth() {
-  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
-  if (!raw) {
-    throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON no configurado");
+type SheetsAuth = InstanceType<typeof google.auth.GoogleAuth>;
+
+let cachedAuth: SheetsAuth | null = null;
+
+function getAuth(): SheetsAuth {
+  if (!cachedAuth) {
+    const { credentials } = getGoogleSheetsConfig();
+    const scopes = ["https://www.googleapis.com/auth/spreadsheets"];
+    const jwt = new google.auth.JWT({
+      email: credentials.client_email,
+      key: credentials.private_key,
+      scopes,
+    });
+    cachedAuth = new google.auth.GoogleAuth({ authClient: jwt, scopes });
   }
-
-  let credentials: {
-    type?: string;
-    client_email?: string;
-    private_key?: string;
-    private_key_id?: string;
-    project_id?: string;
-  };
-  try {
-    credentials = JSON.parse(raw);
-  } catch {
-    throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON no es un JSON válido");
-  }
-
-  return new google.auth.GoogleAuth({
-    credentials,
-    scopes: ["https://www.googleapis.com/auth/spreadsheets"],
-  });
+  return cachedAuth;
 }
-
-const auth = buildAuth();
 
 export interface SheetRowPayload {
   code: string;
@@ -52,57 +49,64 @@ export interface SheetRowPayload {
  * Escribe o actualiza directamente en Google Sheets
  */
 export async function appendOrUpdateSheet(payload: SheetRowPayload): Promise<boolean> {
-  const spreadsheetId = process.env.GOOGLE_SHEET_ID;
-  if (!spreadsheetId) {
-    throw new Error("Variable de entorno GOOGLE_SHEET_ID no configurada.");
-  }
+  const config = getGoogleSheetsConfig();
+  const spreadsheetId = config.spreadsheetId;
+  const sheets = google.sheets({ version: "v4", auth: getAuth() });
 
-  const sheets = google.sheets({ version: "v4", auth });
-
-  // 1. Leer columna A para ver si ya existe la fila
-  const readRes = await sheets.spreadsheets.values.get({
+  const errorContext = {
     spreadsheetId,
-    range: "Sheet1!A:A",
-  });
+    clientEmail: config.clientEmail,
+    tabName: "Sheet1",
+  };
 
-  const rows = readRes.data.values || [];
-  const existingRowIndex = rows.findIndex((row) => row[0] === payload.code);
-
-  const values = [
-    [
-      payload.code || "",
-      payload.date || "",
-      payload.name || "",
-      payload.email || "",
-      payload.phone ? `'${payload.phone}` : "",
-      payload.document ? `'${payload.document}` : "",
-      payload.event || "",
-      payload.items || "",
-      payload.total || 0,
-      payload.status || "PENDIENTE",
-      payload.scannedBy || "",
-      payload.scannedAt || "",
-    ],
-  ];
-
-  if (existingRowIndex !== -1) {
-    const rowNumber = existingRowIndex + 1;
-    await sheets.spreadsheets.values.update({
+  try {
+    // 1. Leer columna A para ver si ya existe la fila
+    const readRes = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: `Sheet1!A${rowNumber}:L${rowNumber}`,
-      valueInputOption: "USER_ENTERED",
-      requestBody: { values },
+      range: "Sheet1!A:A",
     });
-  } else {
-    await sheets.spreadsheets.values.append({
-      spreadsheetId,
-      range: "Sheet1!A:L",
-      valueInputOption: "USER_ENTERED",
-      requestBody: { values },
-    });
+
+    const rows = readRes.data.values || [];
+    const existingRowIndex = rows.findIndex((row) => row[0] === payload.code);
+
+    const values = [
+      [
+        payload.code || "",
+        payload.date || "",
+        payload.name || "",
+        payload.email || "",
+        payload.phone ? `'${payload.phone}` : "",
+        payload.document ? `'${payload.document}` : "",
+        payload.event || "",
+        payload.items || "",
+        payload.total || 0,
+        payload.status || "PENDIENTE",
+        payload.scannedBy || "",
+        payload.scannedAt || "",
+      ],
+    ];
+
+    if (existingRowIndex !== -1) {
+      const rowNumber = existingRowIndex + 1;
+      await sheets.spreadsheets.values.update({
+        spreadsheetId,
+        range: `Sheet1!A${rowNumber}:L${rowNumber}`,
+        valueInputOption: "USER_ENTERED",
+        requestBody: { values },
+      });
+    } else {
+      await sheets.spreadsheets.values.append({
+        spreadsheetId,
+        range: "Sheet1!A:L",
+        valueInputOption: "USER_ENTERED",
+        requestBody: { values },
+      });
+    }
+
+    return true;
+  } catch (error) {
+    throw toSheetsError(error, errorContext);
   }
-
-  return true;
 }
 
 /**

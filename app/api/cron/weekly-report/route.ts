@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import nodemailer from "nodemailer";
 import { formatPrice } from "@/lib/utils";
+import { getGmailConfig } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -50,16 +51,18 @@ export async function GET(req: Request) {
     const baseImponible = totalRecaudado / 1.18;
     const igv = totalRecaudado - baseImponible;
 
+    const { user: gmailUser, pass: gmailPass } = getGmailConfig();
+
     const recipientEmails = superadmins.map((u) => u.email).filter(Boolean);
-    if (recipientEmails.length === 0 && process.env.GMAIL_USER) {
-      recipientEmails.push(process.env.GMAIL_USER);
+    if (recipientEmails.length === 0) {
+      recipientEmails.push(gmailUser);
     }
 
     const transporter = nodemailer.createTransport({
       service: "gmail",
       auth: {
-        user: process.env.GMAIL_USER,
-        pass: process.env.GMAIL_APP_PASSWORD,
+        user: gmailUser,
+        pass: gmailPass,
       },
     });
 
@@ -110,7 +113,7 @@ export async function GET(req: Request) {
 
     if (recipientEmails.length > 0) {
       await transporter.sendMail({
-        from: `"GHL Ticketing" <${process.env.GMAIL_USER}>`,
+        from: `"GHL Ticketing" <${gmailUser}>`,
         to: recipientEmails.join(", "),
         subject: `[GHL ERP] Reporte Semanal: ${formatPrice(totalRecaudado)} recaudados`,
         html,

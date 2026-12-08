@@ -18,12 +18,14 @@ import { requireRole } from "@/lib/auth-guard";
 import { syncEvento, formatPeruTs } from "@/lib/google-sheets";
 import { normalizePrefix } from "@/lib/codes";
 import { runAfterResponse } from "@/lib/after-response";
+import { getSupabaseStorageConfig } from "@/lib/env";
 
-// Configurar Supabase (usando las variables de entorno)
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+// Cliente perezoso: el módulo se puede importar sin credenciales de
+// Storage; el error accionable aparece solo al subir un archivo.
+function getSupabase() {
+  const { url, serviceRoleKey } = getSupabaseStorageConfig();
+  return createClient(url, serviceRoleKey);
+}
 
 // Helper para subir archivo a Supabase Storage
 async function uploadToSupabase(file: File | null, folder: string): Promise<string | null> {
@@ -35,6 +37,7 @@ async function uploadToSupabase(file: File | null, folder: string): Promise<stri
   // Generar nombre único
   const filename = `${Date.now()}-${file.name.replace(/\s/g, "_")}`;
   const filepath = `${folder}/${filename}`;
+  const supabase = getSupabase();
 
   const { data, error } = await supabase.storage
     .from("eventos-images")

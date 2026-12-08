@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import nodemailer from "nodemailer";
 import { buildTicketUrl } from "@/lib/access-tokens";
 import { getPublicAppUrl } from "@/lib/app-url";
+import { getGmailConfig } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -50,11 +51,13 @@ export async function GET(req: Request) {
       });
     }
 
+    const { user: gmailUser, pass: gmailPass } = getGmailConfig();
+
     const transporter = nodemailer.createTransport({
       service: "gmail",
       auth: {
-        user: process.env.GMAIL_USER,
-        pass: process.env.GMAIL_APP_PASSWORD,
+        user: gmailUser,
+        pass: gmailPass,
       },
     });
 
@@ -133,7 +136,7 @@ export async function GET(req: Request) {
           `;
 
           await transporter.sendMail({
-            from: `"GHL Lago Titicaca" <${process.env.GMAIL_USER}>`,
+            from: `"GHL Lago Titicaca" <${gmailUser}>`,
             to: order.buyerEmail,
             subject: `¡Mañana es el gran día! Recordatorio para ${event.title}`,
             html,

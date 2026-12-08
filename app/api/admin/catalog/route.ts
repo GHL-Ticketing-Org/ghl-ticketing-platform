@@ -4,10 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { createClient } from "@supabase/supabase-js";
 import { auth } from "@/auth";
 import { AuthorizationError, requireRole } from "@/lib/auth-guard";
+import { getSupabaseStorageConfig } from "@/lib/env";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-const supabase = createClient(supabaseUrl, supabaseKey);
+function getSupabase() {
+  const { url, serviceRoleKey } = getSupabaseStorageConfig();
+  return createClient(url, serviceRoleKey);
+}
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -60,16 +62,23 @@ export async function POST(req: Request) {
     
     // ✅ SUBIR IMAGEN SOLO SI EXISTE Y ES UN ARCHIVO VÁLIDO
     if (image && image.size > 0 && image.name) {
-      const fileExt = image.name.split('.').pop();
-      const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-      
-      const { error } = await supabase.storage.from("eventos-images").upload(fileName, image);
-      if (error) {
-        console.error("Error Supabase:", error);
-        // No rompemos el flujo, solo no guardamos imagen
-      } else {
-        const { data: publicUrlData } = supabase.storage.from("eventos-images").getPublicUrl(fileName);
-        imageUrl = publicUrlData.publicUrl;
+      try {
+        const fileExt = image.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
+        const supabase = getSupabase();
+
+        const { error } = await supabase.storage.from("eventos-images").upload(fileName, image);
+        if (error) {
+          console.error("[admin/catalog] Error subiendo a Supabase Storage:", error.message);
+          // No rompemos el flujo, solo no guardamos imagen
+        } else {
+          const { data: publicUrlData } = supabase.storage.from("eventos-images").getPublicUrl(fileName);
+          imageUrl = publicUrlData.publicUrl;
+        }
+      } catch (storageError) {
+        // Falta de configuración de Supabase: el producto se crea sin imagen,
+        // pero el log dice exactamente qué variable revisar.
+        console.error("[admin/catalog] Supabase Storage no está configurado:", storageError);
       }
     }
 

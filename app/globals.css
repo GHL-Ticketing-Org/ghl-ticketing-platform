@@ -1,0 +1,492 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-background: #09090B;
+  --color-surface: #18181B;
+  --color-primary: #E63946;
+  --color-accent: #F4A261;
+  --color-text-main: #FAFAFA;
+
+  --font-sans: var(--font-inter), sans-serif;
+  --font-serif: var(--font-playfair), Georgia, "Times New Roman", serif;
+  --font-display: var(--font-bebas), sans-serif;
+
+  /* Animación para la barra de urgencia (Ticker) */
+  --animate-marquee: marquee 20s linear infinite;
+
+  /* Animación para el carrusel de imágenes (Marquee) */
+  /* Aumentamos a 60s para que sea más lento y elegante */
+  --animate-scroll-marquee: scroll-marquee 60s linear infinite;
+
+  /* Animación para el zoom del Hero (Ken Burns) */
+  --animate-kenburns: kenburns 20s ease-in-out infinite alternate;
+
+  @keyframes marquee {
+    0% { transform: translateX(0%); }
+    100% { transform: translateX(-100%); }
+  }
+
+  @keyframes scroll-marquee {
+    0% { transform: translateX(0); }
+    /* CAMBIO CLAVE: -33.333% para 3 grupos idénticos */
+    100% { transform: translateX(-33.333%); }
+  }
+
+  @keyframes kenburns {
+    0% { transform: scale(1); }
+    100% { transform: scale(1.15); }
+  }
+
+  /* Animación para el carrusel de testimonios */
+  --animate-reviews-marquee: reviews-marquee 50s linear infinite;
+
+  @keyframes reviews-marquee {
+    0% { transform: translateX(0); }
+    /* CAMBIO CLAVE: -50% porque duplicamos el array (2 grupos idénticos) */
+    100% { transform: translateX(-50%); }
+  }
+}
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+@layer base {
+  body {
+    background-color: var(--color-background);
+    color: var(--color-text-main);
+    overflow-x: hidden;
+  }
+
+  /* ============================================================
+     FLUIDEZ TÁCTIL MÓVIL
+     - touch-action: manipulation elimina el retraso de ~300 ms
+       que algunos navegadores aplican a botones/enlaces.
+     - El feedback :active es instantáneo (sin transición) para
+       que el usuario sienta respuesta inmediata al tocar.
+     ============================================================ */
+  button,
+  a,
+  [role="button"],
+  summary,
+  input[type="submit"],
+  input[type="button"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (hover: none) and (pointer: coarse) {
+    button:not(:disabled):active,
+    a[href]:active,
+    [role="button"]:active,
+    summary:active {
+      transform: scale(0.95);
+    }
+  }
+}
+
+/* ============================================================
+   PRELOADER — DESINTEGRACIÓN ORGÁNICA (≤ 700 ms)
+   El contador, la erosión (mask) y el desplazamiento (filter) se
+   animan desde Preloader.tsx. Aquí viven el look y las salvaguardas.
+   ============================================================ */
+
+/* El preloader solo se muestra en la carga inicial del sitio (montaje
+   del layout); las navegaciones internas usan View Transitions. */
+
+.preloader-root {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  /* Decorativo: jamás intercepta clics ni scroll. */
+  pointer-events: none;
+  /* Red de seguridad: si la hidratación falla, se retira solo. */
+  animation: preloader-guard 0s 4s forwards;
+}
+
+@keyframes preloader-guard {
+  to {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
+
+.preloader-surface {
+  background-color: #f4f1ea;
+  color: #0b1938;
+  will-change: opacity, filter, mask-image;
+}
+
+.preloader-paper {
+  background:
+    radial-gradient(
+      120% 90% at 50% 38%,
+      rgba(255, 255, 255, 0.85) 0%,
+      rgba(255, 255, 255, 0) 62%
+    ),
+    radial-gradient(
+      90% 70% at 50% 100%,
+      rgba(197, 160, 89, 0.1) 0%,
+      rgba(197, 160, 89, 0) 70%
+    );
+}
+
+/* Filtros procedurales: se aplican solo durante la salida
+   (el texto queda nítido mientras el contador avanza). */
+.preloader-surface.is-dissolving {
+  -webkit-filter: url(#ghl-preloader-tear);
+  filter: url(#ghl-preloader-tear);
+  -webkit-mask-image: url(#ghl-preloader-erode);
+  mask-image: url(#ghl-preloader-erode);
+  -webkit-mask-size: 100vw 100vh;
+  mask-size: 100vw 100vh;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+@keyframes preloader-mark-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes preloader-line {
+  0% {
+    transform: scaleX(0);
+    transform-origin: left center;
+  }
+  100% {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+
+.preloader-mark {
+  animation: preloader-mark-in 0.28s ease-out both;
+}
+
+.preloader-line {
+  animation: preloader-line 0.32s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preloader-mark,
+  .preloader-line {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   TRANSICIONES ENTRE RUTAS — View Transitions API
+   Las páginas públicas se envuelven en <ViewTransition> desde
+   app/template.tsx (cubre Home, Eventos, Slug, Contacto, Nosotros,
+   Galería, Mi Cuenta, Orden, …).
+
+   Lenguaje de movimiento: "lift & settle" en 440 ms.
+   · La snapshot saliente se queda quieta y opaca debajo, así nunca se
+     destapa el fondo: cero "huecos" o parpadeos entre páginas.
+   · La nueva entra con opacidad resuelta en ~200 ms y una elevación de
+     14 px que aterriza al final del recorrido (expo-out). Total 440 ms:
+     inmediata, como una app nativa, sin esperar al contenido completo.
+   · Header fijo: se captura aparte (site-header) y entra en su sitio;
+     nunca se desplaza con el contenido.
+   ============================================================ */
+::view-transition {
+  pointer-events: none;
+  /* Sin capa de fondo propia: las snapshots son opacas y el cruce se
+     hace sobre la página anterior, no sobre el fondo del documento. */
+  background-color: transparent;
+}
+
+/* Red de seguridad para Chrome: la capa de View Transition vive por encima
+   del documento. Si una transición se interrumpe o tarda, sus snapshots
+   pueden quedarse interceptando clics y el panel parece "congelado".
+   Safari no implementa esta API, por eso allí nunca ocurría. */
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  pointer-events: none !important;
+}
+
+::view-transition-old(.page-fade) {
+  /* La página anterior permanece estable hasta quedar cubierta por la
+     nueva. Al no desvanecerse, jamás aparece el fondo entre ambas. */
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(.page-fade) {
+  /* Un solo timing para todo el relevo: 440 ms. */
+  animation: page-settle-in 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  mix-blend-mode: normal;
+}
+
+@keyframes page-settle-in {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes page-fade-in {
+  from {
+    transform: translateY(16px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes page-opacity-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* El grupo de la página no debe morfear tamaño/posición (eso hacía que
+   el snapshot "saltara" al cuadrar con el nuevo alto al final). Solo
+   animamos las capas old/new. */
+::view-transition-group(.page-fade) {
+  animation: none;
+}
+
+/* ── HEADER PERSISTENTE ──────────────────────────────────────
+   El header es `position: fixed` y se captura con su propio nombre
+   (site-header). Se queda clavado en su sitio y hace crossfade: no
+   sube/baja con el contenido ni se "congela" al terminar. */
+.ghl-site-header {
+  view-transition-name: site-header;
+}
+
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+
+::view-transition-old(site-header) {
+  /* Igual que la página: la versión anterior queda debajo hasta que la
+     nueva la cubre, sin fades intermedios que dejen ver el fondo. */
+  animation: none;
+}
+
+::view-transition-new(site-header) {
+  animation: header-settle-in 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes header-settle-in {
+  0% {
+    opacity: 0;
+  }
+  45%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* El modal del Checkout conserva su entrada de 480 ms: fade + 16 px de
+   elevación. (La transición de ruta usa page-settle-in, 440 ms.) */
+.checkout-enter {
+  animation:
+    page-fade-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both,
+    page-opacity-in 280ms ease-out both;
+}
+
+.checkout-backdrop-enter {
+  animation: checkout-backdrop-in 320ms ease-out both;
+}
+
+@keyframes checkout-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+
+  .checkout-enter,
+  .checkout-backdrop-enter {
+    animation: none;
+  }
+}
+/* app/globals.css */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Ocultar la barra de scroll pero mantener la funcionalidad */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #09090B; 
+}
+::-webkit-scrollbar-thumb {
+  background: #333; 
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #E63946; 
+}
+/* Ocultar scrollbar en el carrusel de Momentos GHL */
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* ============================================================
+   ADMIN DESIGN SYSTEM — Curae (scoped)
+   No sobrescribe los tokens del sitio público: solo aplica
+   dentro de .admin-theme.
+   ============================================================ */
+.admin-theme,
+.portal-theme {
+  /* Paleta Curae */
+  --admin-bg: #F4F6FA;
+  --admin-navy: #0B1938;
+  --admin-cobalt: #1D5BFF;
+  --admin-emerald: #10B981;
+  --admin-border: #E2E8F0;
+
+  /* Tokens shadcn/ui (scoped al Admin) */
+  --background: var(--admin-bg);
+  --foreground: var(--admin-navy);
+  --card: #FFFFFF;
+  --card-foreground: var(--admin-navy);
+  --popover: #FFFFFF;
+  --popover-foreground: var(--admin-navy);
+  --primary: var(--admin-cobalt);
+  --primary-foreground: #FFFFFF;
+  --secondary: #EEF2F8;
+  --secondary-foreground: var(--admin-navy);
+  --muted: #F1F5F9;
+  --muted-foreground: #64748B;
+  --accent: #ECFDF5;
+  --accent-foreground: #065F46;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --border: var(--admin-border);
+  --input: var(--admin-border);
+  --ring: var(--admin-cobalt);
+  --radius: 0.75rem;
+
+  --sidebar: var(--admin-navy);
+  --sidebar-foreground: #CBD5E1;
+  --sidebar-primary: var(--admin-cobalt);
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: rgba(255, 255, 255, 0.07);
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: var(--admin-cobalt);
+
+  --chart-1: #1D5BFF;
+  --chart-2: #10B981;
+  --chart-3: #0B1938;
+  --chart-4: #64748B;
+  --chart-5: #E2E8F0;
+
+  /* Mapeo a utilidades de Tailwind para descendientes del Admin.
+     El sitio público conserva sus --color-* globales. */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", sans-serif;
+}
+
+/* ============================================================
+   SELECTS NATIVOS DEL SISTEMA — estilo premium (scoped)
+   Los selects de shadcn/ui ya son <button>; esta regla solo
+   aplica a los <select> nativos que quedan en el Admin/Portal.
+   ============================================================ */
+.admin-theme select,
+.portal-theme select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 1rem 1rem;
+  padding-right: 2.5rem;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgba(11, 25, 56, 0.06);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.admin-theme select:focus,
+.portal-theme select:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(29, 91, 255, 0.12);
+}
+
+.admin-theme select::-ms-expand,
+.portal-theme select::-ms-expand {
+  display: none;
+}

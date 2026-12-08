@@ -1,0 +1,14 @@
+# Dependencias
+node_modules/
+
+# Sesión de WhatsApp (credenciales del dispositivo vinculado)
+auth_info_baileys/
+
+# Variables de entorno locales
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*

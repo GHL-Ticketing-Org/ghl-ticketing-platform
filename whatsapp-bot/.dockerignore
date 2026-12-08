@@ -1,0 +1,18 @@
+# Credenciales de WhatsApp: NUNCA deben viajar dentro de la imagen.
+auth_info_baileys/
+sesiones/
+*.key
+
+# Dependencias locales (se instalan dentro de la imagen).
+node_modules/
+npm-debug.log*
+
+# Metadatos del repo y entorno local.
+.git/
+.gitignore
+.env
+.env.*
+
+# Documentación (no se necesita en runtime).
+README.md
+*.md

@@ -63,8 +63,9 @@
 
   // --- DATOS DE LOS VIDEOS (Momentos GHL) ---
   // Las URLs apuntan al bucket "eventos-videos" de Supabase Storage.
-  // Despues de ejecutar: npx tsx scripts/upload-videos-to-supabase.ts
-  // la base de la URL es: NEXT_PUBLIC_SUPABASE_URL/storage/v1/object/public/eventos-videos/
+  // Proyecto Supabase del clon: nmogfvfkqgjtlavdwmb.
+  // La base se construye desde NEXT_PUBLIC_SUPABASE_URL y, si falta en el
+  // build, cae explícitamente al proyecto nuevo (nunca al proyecto viejo).
   type SocialNetwork = "tiktok" | "instagram" | "facebook";
 
   interface VideoItem {
@@ -75,8 +76,10 @@
   }
 
   const SUPABASE_VIDEO_BASE =
-    (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "") +
-    "/storage/v1/object/public/eventos-videos";
+    (
+      process.env.NEXT_PUBLIC_SUPABASE_URL ??
+      "https://nmgogfvfkqgjtlavdwmb.supabase.co"
+    ).replace(/\/$/, "") + "/storage/v1/object/public/eventos-videos";
 
   const videos: VideoItem[] = [
     {

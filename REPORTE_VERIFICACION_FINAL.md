@@ -1,9 +1,9 @@
 # Reporte de Verificación Final — Clon GHL Ticketing
 
 **Fecha:** 8 de diciembre de 2026
-**Alcance:** verificación E2E del clon en la cuenta nueva (base de datos, Google Sheets, correo, WhatsApp, checkout y escáner).
+**Alcance:** verificación E2E del clon en la cuenta nueva (base de datos, Google Sheets, Supabase Storage, correo, WhatsApp, checkout y escáner).
 **Ejecutado por:** QA Automation (OpenCode)
-**Nivel de evidencia:** pruebas reales contra la base de datos del clon, envío real de correos, escritura real en Google Sheets y ejecución real del escáner desplegado.
+**Nivel de evidencia:** pruebas reales contra la base de datos del clon, envío real de correos, escritura real en Google Sheets, subidas reales a Supabase Storage y ejecución real del escáner desplegado.
 
 ---
 
@@ -12,13 +12,14 @@
 | Área | Estado | Resumen |
 |---|---|---|
 | Base de datos / Supabase | ✅ | Conexión correcta y datos semilla completos en el proyecto nuevo. |
-| Google Sheets (escritura) | ⚠️ | Funciona con la Service Account local; el clon desplegado devuelve **403 PERMISSION_DENIED** porque la hoja no está compartida con su Service Account. |
+| Google Sheets (escritura) | ✅ | Escritura real confirmada desde el clon desplegado con la Service Account nueva; fila visible en `ÓRDENES`. |
+| Supabase Storage | ✅ | Los 3 buckets existen y la Service Role Key nueva sube, lista, publica y elimina archivos. Verificado por SDK y por el endpoint del clon. |
 | Correos (Gmail) | ✅ | Envío real confirmado y recepción verificada por IMAP. |
 | WhatsApp | ⚠️ | No probado: el bot en Render está **suspendido por el propietario** (HTTP 503). |
 | Checkout | ✅ | Orden creada en Supabase, pago confirmado, correo enviado, QR generado y enlace válido. |
 | Escáner QR | ✅ | QR generado en el checkout validado por el escáner real desplegado; duplicado rechazado. |
 
-**Conclusión:** el núcleo de venta (checkout → pago → correo → QR → escaneo) funciona en el clon. Para darlo por cerrado faltan dos bloqueos de configuración: **compartir la hoja de cálculo con la Service Account del clon** y **reemplazar/reconfigurar el bot de WhatsApp en Render**. Además hay un desajuste de secretos entre el entorno local y el clon que debe alinearse.
+**Conclusión:** el núcleo de venta (checkout → pago → correo → QR → escaneo) funciona en el clon. **Google Sheets y Supabase Storage quedaron operativos** tras compartir la hoja con la Service Account nueva y actualizar la Service Role Key. El único bloqueo funcional que queda es **reconfigurar el bot de WhatsApp en Render**. Persisten además desajustes de secretos entre el entorno local y el clon (QR y la Service Role Key del `.env.local`) que deben alinearse.
 
 ---
 
@@ -54,43 +55,27 @@ Conexión verificada contra el proyecto nuevo `nmgogfvfkqgjtlavdwmb`:
 
 ⚠️ **Observación:** la base nueva **no tiene la tabla `_prisma_migrations`**. Fue creada con `prisma db push`, no con `prisma migrate deploy`. Si más adelante se ejecuta `prisma migrate deploy` sobre esta base, fallará con `P3005` (base no vacía) o no aplicará el historial. Antes de la primera migración futura hay que baselinar las migraciones.
 
-### 2.2 Google Sheets — ⚠️ (local ✅ / clon ❌)
+### 2.2 Google Sheets — ✅
 
-**Escritura real con la configuración local: ✅**
+**Verificación real ejecutada el 08/12/2026 (~16:51 hora Lima / 21:51 UTC):**
 
-- Hoja: `GHL Informes - Ventas` (`1Xi6mVdrX0WdjzDrDPit-gg8emMyxwsqS4aZsWOqe99o`).
-- Service Account local: `ghl-ticketing@project-f7007989-0e0f-4dfd-982.iam.gserviceaccount.com` (tiene permiso **Editor**).
-- Se insertó una fila real de prueba en `AUDITORÍA`:
-  - ID: `QA-CLON-1796764215807`
-  - Acción: `QA_TEST_WRITE`
-  - Fecha Lima: `08/12/2026 16:10:15`
-  - Resultado: `OK`
-- El checkout local sincronizó correctamente `ÓRDENES` y `TICKETS` (orden `ORD-GALA-2027-00001`).
+- Hoja: `GHL Informes - Ventas` (`1Xi6mVdrX0WdjzDrDPit-gg8emMyxwsqS4aZsWOqe99o`), pestaña `ÓRDENES`.
+- La hoja está compartida como **Editor** con la Service Account nueva `bot-sheets@project-3a6ba3c2-38f6-4203-bd2.iam.gserviceaccount.com`.
+- Prueba hecha contra el **clon desplegado** (`https://ghl-ticketing-platform.vercel.app`) con sesión `SUPERADMIN`, llamando a `POST /api/admin/sync-sheets`. Esa ruta usa la `GOOGLE_SERVICE_ACCOUNT_JSON` configurada en Vercel del clon.
+- Respuesta de la API: **200**
+  ```json
+  {"success":true,"mode":"ORDER_SYNC","code":"QA-SHEETS-1796766663870"}
+  ```
+- Lectura independiente de la hoja (con la SA del proyecto GCP anterior) confirma que la fila quedó escrita:
+  ```
+  QA-SHEETS-1796766663870 | QA VERIFICACION SHEETS | QA OpenCode | qa@example.com |
+  999999999 | 00000000 | 0 | QA_TEST_WRITE | 8/12/2026, 4:51:03 p. m.
+  ```
+- El **403 PERMISSION_DENIED** reportado en la verificación anterior **ya no se reproduce**.
 
-**Escritura desde el clon desplegado: ❌ 403**
+> La fila `QA-SHEETS-1796766663870` queda en `ÓRDENES` como evidencia y se puede borrar manualmente. No afecta aforo ni tickets (no existe en la base de datos).
 
-Al ejecutar la sincronización completa desde `ghl-ticketing-platform.vercel.app` con sesión `SUPERADMIN`, la API respondió:
-
-```
-Google Sheets rechazó el acceso (403 PERMISSION_DENIED).
-Comparte el Sheet 1Xi6mVdrX0WdjzDrDPit-gg8emMyxwsqS4aZsWOqe99o con la
-Service Account bot-sheets@project-3a6ba3c2-38f6-4203-bd2.iam.gserviceaccount.com
-con permiso de Editor. Luego verifica que GOOGLE_SHEET_ID sea el ID correcto
-y vuelve a sincronizar.
-```
-
-**Causa exacta:** el clon usa una Service Account distinta (`bot-sheets@project-3a6ba3c2-38f6-4203-bd2.iam.gserviceaccount.com`) y esa cuenta **no tiene acceso** a la hoja. La hoja solo está compartida con la Service Account del proyecto GCP anterior.
-
-Consecuencia: las ventas y escaneos hechos en el clon **no se replican** en Sheets. El error se silencia en el checkout (se registra en logs del servidor, no rompe la venta).
-
-**Dos formas de corregirlo (elegir una):**
-
-1. **Compartir la hoja** con `bot-sheets@project-3a6ba3c2-38f6-4203-bd2.iam.gserviceaccount.com` como **Editor** (recomendado si esa es la cuenta GCP oficial del clon).
-2. **Reemplazar** `GOOGLE_SERVICE_ACCOUNT_JSON` en Vercel del clon por el JSON de `ghl-ticketing@project-f7007989-0e0f-4dfd-982.iam.gserviceaccount.com`, que ya tiene Editor.
-
-Después de corregir: redeploy (si se cambió el JSON) y ejecutar una sincronización completa.
-
-⚠️ **Bug adicional detectado:** el botón **“Sincronizar Ahora”** del panel admin llama a `/api/cron/retry-sheets` sin `Authorization: Bearer <CRON_SECRET>`, por lo que siempre muestra **“Unauthorized”**. No es el error de Google; es un bug del botón.
+⚠️ **Bug adicional detectado (sigue vigente):** el botón **“Sincronizar Ahora”** del panel admin llama a `/api/cron/retry-sheets` sin `Authorization: Bearer <CRON_SECRET>`, por lo que siempre muestra **“Unauthorized”**. No es un problema de Google; es un bug del botón. La API `/api/admin/sync-sheets` sí funciona con sesión `SUPERADMIN`.
 
 ⚠️ **Riesgo de mezcla de datos:** la hoja contiene filas históricas del proyecto original y está compartida con la Service Account antigua. Si el despliegue viejo (`mi-tienda-premium`) sigue escribiendo en la misma hoja, las ventas de ambos sistemas se mezclarán. La auditoría recomendaba una hoja nueva.
 
@@ -141,7 +126,7 @@ This service has been suspended by its owner.
 | Correo | Enviado y recibido |
 | QR | PNG generado (`/api/ticket/GALA-2027-00003/qr` → 200 `image/png`) |
 | Enlace del ticket | 200 con token; 401 sin token |
-| Sheets | ❌ no escribió (403 descrito arriba) |
+| Sheets | ❌ no escribió en esa compra (403 previo a la corrección). Ya resuelto: ver 2.2. |
 
 **Compra real en local (misma base del clon):**
 
@@ -180,6 +165,39 @@ El evento `Gala Andina 2026` tiene ventana de escaneo **19–20 de junio de 2027
 
 **Acción:** decidir un único `QR_SECRET` y `TICKET_ACCESS_SECRET` para todos los entornos (Vercel del clon, `.env.local`, scripts y cualquier servicio de escaneo) y documentarlo. Si se copia el valor histórico, se conserva compatibilidad; si se deja el nuevo, hay que asumir que solo el clon lo valida.
 
+### 2.7 Supabase Storage — ✅
+
+**Buckets:** los 3 buckets existen en el proyecto nuevo `nmgogfvfkqgjtlavdwmb` y son públicos:
+
+- `eventos-images`
+- `venues`
+- `galeria-feed`
+
+**Prueba directa con el SDK (`@supabase/supabase-js`) usando la Service Role Key nueva:**
+
+| Bucket | Upload | List | URL pública | Delete |
+|---|---|---|---|---|
+| `eventos-images` | ✅ | ✅ | ✅ | ✅ |
+| `venues` | ✅ | ✅ | ✅ | ✅ |
+| `galeria-feed` | ✅ | ✅ | ✅ | ✅ |
+
+- Archivo de prueba: PNG 1×1 en `_qa/qa-test-<timestamp>.png`, eliminado al terminar.
+- No se obtuvo ningún `Invalid API key` ni `Invalid Compact JWS`.
+
+**Prueba a través del clon desplegado (`POST /api/admin/upload`, sesión `SUPERADMIN`):**
+
+| Bucket | Resultado |
+|---|---|
+| `eventos-images` | ✅ 200, devuelve URL pública |
+| `galeria-feed` | ✅ 200, devuelve URL pública |
+| `venues` | ⚠️ 400 `"Bucket no permitido."` |
+
+> El 400 de `venues` **no es un problema de la key**: la ruta `/api/admin/upload` solo permite `eventos-images` y `galeria-feed` porque el bucket `venues` se gestiona por otra ruta. La escritura directa al bucket `venues` con el SDK funcionó.
+
+Los archivos de prueba subidos por el clon fueron eliminados. Esto confirma que **Vercel del clon ya tiene la Service Role Key nueva** y que tiene permisos de escritura.
+
+> ⚠️ **Solo local:** el `.env.local` todavía contiene la key antigua; con ella las subidas fallan con `Invalid Compact JWS` (ver 3.3). El despliegue del clon no se ve afectado.
+
 ---
 
 ## 3. Variables y configuración a corregir
@@ -188,7 +206,6 @@ El evento `Gala Andina 2026` tiene ventana de escaneo **19–20 de junio de 2027
 
 | Variable / recurso | Entorno | Problema | Acción |
 |---|---|---|---|
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | Vercel del clon | La SA `bot-sheets@project-3a6ba3c2-38f6-4203-bd2.iam.gserviceaccount.com` no tiene acceso a la hoja → **403** | Compartir la hoja como Editor con esa SA **o** usar el JSON de la SA que ya tiene acceso. Luego full sync. |
 | `WHATSAPP_BOT_URL` + `WHATSAPP_BOT_TOKEN` | Vercel del clon + Render | El bot `ghl-whatsapp-bot.onrender.com` está **suspendido** (503) y el token no está documentado en local | Reactivar el servicio, generar/cargar el token en ambos lados y verificar `/health`. |
 
 ### 3.2 Consistencia entre entornos (P1)
@@ -197,7 +214,6 @@ El evento `Gala Andina 2026` tiene ventana de escaneo **19–20 de junio de 2027
 |---|---|---|---|
 | `QR_SECRET` | `.env.local` vs Vercel del clon | Valores distintos: los QR y enlaces no cruzan entre entornos | Unificar en todos los entornos (ver 2.6). |
 | `TICKET_ACCESS_SECRET` | `.env.local` vs Vercel del clon | Valores distintos: los enlaces `?k=` no cruzan | Unificar o eliminar en ambos si se usa el fallback. |
-| `SUPABASE_SERVICE_ROLE_KEY` | `.env.local` | Inválida para `nmgogfvfkqgjtlavdwmb` → `401 Invalid API key` | Copiar la **secret key** desde Supabase → Settings → API Keys del proyecto nuevo. Sin esto, las subidas de imágenes/videos fallan en local. |
 | `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_SUPABASE_URL` | Vercel del proyecto **viejo** (`mi-tienda-premium`) | Siguen apuntando a la base original `lkiemhyatcamrrttiggg` | Si ese proyecto ya no debe vender, pausarlo. Si sigue activo, es un sistema paralelo escribiendo en la misma hoja. |
 | `NEXT_PUBLIC_APP_URL`, `NEXTAUTH_URL` | Vercel del proyecto viejo | Apuntan a `mi-tienda-premium.vercel.app` (la documentación indica `ghl-ticketing-platform.vercel.app`) | Corregir o retirar el proyecto viejo. |
 
@@ -205,6 +221,7 @@ El evento `Gala Andina 2026` tiene ventana de escaneo **19–20 de junio de 2027
 
 | Variable | Dónde | Estado | Acción |
 |---|---|---|---|
+| `SUPABASE_SERVICE_ROLE_KEY` | `.env.local` | ⚠️ Sigue la key antigua → `Invalid Compact JWS` en local | Copiar la secret key nueva al `.env.local` para que el desarrollo local suba archivos. El clon ya está correcto. |
 | `E2E_TEST` | Vercel del clon | Debe estar **ausente** | Confirmar que no exista: con `1` se silencian correos y Sheets. |
 | `CONTACT_EMAIL` | Vercel del clon | No verificada | Si falta, el formulario cae en `GMAIL_USER`. Definir el buzón corporativo. |
 | `ACCOUNTING_EMAIL` | Vercel del clon | No verificada | Hoy el voucher va a un correo hardcodeado; definir el buzón contable. |
@@ -229,10 +246,12 @@ El evento `Gala Andina 2026` tiene ventana de escaneo **19–20 de junio de 2027
 
 ## 5. Evidencia y artefactos de prueba
 
-- Fila de prueba en Sheets: `AUDITORÍA` → `QA-CLON-1796764215807` (`08/12/2026 16:10:15`, resultado `OK`). Se puede eliminar manualmente.
+- Fila de prueba en Sheets: `ÓRDENES` → `QA-SHEETS-1796766663870` (`08/12/2026 ~16:51` Lima, estado `QA_TEST_WRITE`), escrita por el clon con la Service Account nueva. Se puede eliminar manualmente.
+- Fila antigua de la verificación previa en `AUDITORÍA` → `QA-CLON-1796764215807` (`08/12/2026 16:10:15`, resultado `OK`).
 - Órdenes de prueba en la base del clon: `ORD-GALA-2027-00001` (local, 2× General) y `ORD-GALA-2027-00002` (clon, 1× VIP). Anular antes de producción.
 - Tickets: `GALA-2027-00001`, `GALA-2027-00002` (local) y `GALA-2027-00003` (clon, escaneado/`USED`).
 - Correos de prueba recibidos en el buzón configurado: prueba de sistema (21:10:30 UTC), ticket del clon (21:21:48 UTC) y formulario de contacto (21:18:06 UTC).
+- Storage: 3 archivos PNG de prueba subidos y eliminados en `eventos-images`, `venues` y `galeria-feed` (vía SDK), más 2 subidas por el endpoint del clon (`eventos-images` y `galeria-feed`) también eliminadas.
 - Ventana de escaneo del evento: abierta temporalmente y **restaurada** a `2027-06-19 23:00 UTC` – `2027-06-20 06:00 UTC`.
 - Los scripts temporales `_qa-*` fueron eliminados y el árbol de trabajo quedó limpio.
 
@@ -240,13 +259,12 @@ El evento `Gala Andina 2026` tiene ventana de escaneo **19–20 de junio de 2027
 
 ## 6. Próximos pasos sugeridos
 
-1. **Compartir la hoja** con `bot-sheets@project-3a6ba3c2-38f6-4203-bd2.iam.gserviceaccount.com` (Editor) **o** cambiar el JSON de la SA en Vercel. Ejecutar el full sync y confirmar filas en `ÓRDENES`, `TICKETS` y `ESCANEOS`.
-2. **Reactivar el bot de WhatsApp** en Render, cargar `WHATSAPP_BOT_TOKEN` en Vercel y Render, y validar `/health`.
-3. **Unificar `QR_SECRET` y `TICKET_ACCESS_SECRET`** entre el clon y `.env.local`.
-4. **Corregir la `SUPABASE_SERVICE_ROLE_KEY`** del `.env.local` con la secret key del proyecto `nmgogfvfkqgjtlavdwmb`.
-5. **Re-vincular el repositorio** al proyecto Vercel del clon (`vercel link`) y pausar el proyecto viejo.
-6. **Cambiar las contraseñas del seed** y anular las órdenes de prueba.
-7. Repetir esta checklist después de los cambios (Sheets y WhatsApp).
+1. **Reactivar el bot de WhatsApp** en Render, cargar `WHATSAPP_BOT_TOKEN` en Vercel y Render, y validar `/health`.
+2. **Unificar `QR_SECRET` y `TICKET_ACCESS_SECRET`** entre el clon y `.env.local`.
+3. **Corregir la `SUPABASE_SERVICE_ROLE_KEY`** del `.env.local` con la secret key nueva (el clon ya funciona).
+4. **Re-vincular el repositorio** al proyecto Vercel del clon (`vercel link`) y pausar el proyecto viejo.
+5. **Cambiar las contraseñas del seed** y anular las órdenes de prueba.
+6. Repetir esta checklist después de los cambios (solo queda WhatsApp).
 
 ---
 

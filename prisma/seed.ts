@@ -401,7 +401,7 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "superadmin@ghl.com" },
-    update: {},
+    update: { roleId: superadminRole.id, isActive: true },
     create: {
       email: "superadmin@ghl.com",
       name: "Super Administrador",
@@ -414,7 +414,7 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "coordinador@ghl.com" },
-    update: {},
+    update: { roleId: coordinatorRole.id, isActive: true },
     create: {
       email: "coordinador@ghl.com",
       name: "Coordinador de Eventos",
@@ -427,7 +427,7 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "scanner@ghl.com" },
-    update: {},
+    update: { roleId: scannerRole.id, isActive: true },
     create: {
       email: "scanner@ghl.com",
       name: "Seguridad Puerta",
@@ -440,7 +440,7 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "mozo@ghl.com" },
-    update: {},
+    update: { roleId: waiterRole.id, isActive: true },
     create: {
       email: "mozo@ghl.com",
       name: "Mozo de Salón",
@@ -452,14 +452,28 @@ async function main() {
   console.log("  ✓ WAITER: mozo@ghl.com / Waiter2026!");
 
   console.log("\n🏛️ [TICKETING] Sembrando Venue...");
-  const venue = await prisma.venue.create({
-    data: {
-      name: "Salón Los Uros",
-      capacity: 200,
-      description: "Salón principal con vista al lago.",
-      referenceImages: ["/images/fondo-hotel.jpg"],
-    },
+  let venue = await prisma.venue.findFirst({
+    where: { name: "Salón Los Uros" },
   });
+  if (venue) {
+    venue = await prisma.venue.update({
+      where: { id: venue.id },
+      data: {
+        capacity: 200,
+        description: "Salón principal con vista al lago.",
+        referenceImages: ["/images/fondo-hotel.jpg"],
+      },
+    });
+  } else {
+    venue = await prisma.venue.create({
+      data: {
+        name: "Salón Los Uros",
+        capacity: 200,
+        description: "Salón principal con vista al lago.",
+        referenceImages: ["/images/fondo-hotel.jpg"],
+      },
+    });
+  }
   console.log(`  ✓ Venue: ${venue.name}`);
 
   console.log("\n🍽️ [TICKETING] Sembrando Catálogo de Productos...");
@@ -471,31 +485,57 @@ async function main() {
   ];
 
   for (const item of catalogItems) {
-    await prisma.catalogItem.create({ data: item });
+    const existing = await prisma.catalogItem.findFirst({
+      where: { name: item.name },
+    });
+    if (existing) {
+      await prisma.catalogItem.update({
+        where: { id: existing.id },
+        data: item,
+      });
+    } else {
+      await prisma.catalogItem.create({ data: item });
+    }
   }
   console.log(`  ✓ ${catalogItems.length} productos en catálogo`);
 
   console.log("\n🎉 [TICKETING] Sembrando evento demo...");
 
-  const evento = await prisma.event.create({
-    data: {
+  // Fechas futuras: la home solo muestra eventos PUBLISHED con startsAt >= ahora.
+  const startsAt = new Date("2027-06-19T19:00:00-05:00");
+  const endsAt = new Date("2027-06-20T02:00:00-05:00");
+  const scanStartTime = new Date("2027-06-19T18:00:00-05:00");
+  const scanEndTime = new Date("2027-06-20T01:00:00-05:00");
+
+  const eventData = {
+    prefix: "GALA",
+    title: "Gala Andina 2026",
+    description:
+      "Evento de prueba con zonas VIP y General para validar venta, QR, escaneo y reportes.",
+    type: "CONCIERTO" as const,
+    accessModel: "TICKETED" as const,
+    coverImage: "/images/fondo-hotel.jpg",
+    posterImage: "/images/poster1.png",
+    bannerImage: "/images/fondo-hotel.jpg",
+    startsAt,
+    endsAt,
+    status: "PUBLISHED" as const,
+    maxCapacity: 250,
+    venueId: venue.id,
+    scanStartTime,
+    scanEndTime,
+    requireSecurityScan: true,
+  };
+
+  const evento = await prisma.event.upsert({
+    where: { slug: "gala-andina-2026" },
+    update: eventData,
+    create: {
       slug: "gala-andina-2026",
-      prefix: "GALA",
-      title: "Gala Andina 2026",
-      description: "Una noche de mística andina y lujo editorial.",
-      type: "CONCIERTO",
-      coverImage: "/images/fondo-hotel.jpg",
-      posterImage: "/images/poster1.png",
-      startsAt: new Date("2026-06-20T19:00:00"),
-      endsAt: new Date("2026-06-20T23:59:00"),
-      status: "PUBLISHED",
-      maxCapacity: 250,
-      venueId: venue.id,
-      scanStartTime: new Date("2026-06-20T18:00:00"),
-      scanEndTime: new Date("2026-06-20T23:00:00"),
+      ...eventData,
     },
   });
-  console.log(`  ✓ Evento: ${evento.title}`);
+  console.log(`  ✓ Evento: ${evento.title} (${evento.startsAt.toISOString()})`);
 
   const zonas = [
     { name: "VIP", price: 350, capacity: 50, color: "#C5A059", order: 1 },
@@ -503,8 +543,19 @@ async function main() {
   ];
 
   for (const zona of zonas) {
-    await prisma.eventZone.create({
-      data: {
+    await prisma.eventZone.upsert({
+      where: {
+        eventId_name: { eventId: evento.id, name: zona.name },
+      },
+      update: {
+        price: zona.price,
+        capacity: zona.capacity,
+        color: zona.color,
+        order: zona.order,
+        type: "ZONA",
+        isActive: true,
+      },
+      create: {
         eventId: evento.id,
         name: zona.name,
         price: zona.price,
@@ -525,15 +576,25 @@ async function main() {
   for (const prod of productosEvento) {
     const catalogItem = await prisma.catalogItem.findFirst({ where: { name: prod.catalogName } });
     if (catalogItem) {
-      await prisma.eventProduct.create({
-        data: {
-          eventId: evento.id,
-          catalogItemId: catalogItem.id,
-          customPrice: prod.customPrice,
-          stock: 100,
-          isIncluded: true,
-        },
+      const existing = await prisma.eventProduct.findFirst({
+        where: { eventId: evento.id, catalogItemId: catalogItem.id },
       });
+      if (existing) {
+        await prisma.eventProduct.update({
+          where: { id: existing.id },
+          data: { customPrice: prod.customPrice, stock: 100, isIncluded: true },
+        });
+      } else {
+        await prisma.eventProduct.create({
+          data: {
+            eventId: evento.id,
+            catalogItemId: catalogItem.id,
+            customPrice: prod.customPrice,
+            stock: 100,
+            isIncluded: true,
+          },
+        });
+      }
       console.log(`  ✓ Producto vinculado: ${prod.catalogName}`);
     }
   }

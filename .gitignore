@@ -53,6 +53,9 @@ google-credentials.json
 *.pem
 *.key
 
+# valores exactos de Vercel (contiene secretos; solo local)
+VERCEL_ENV_VARS.local.md
+
 # whatsapp-bot (proceso independiente)
 whatsapp-bot/node_modules/
 whatsapp-bot/auth_info_baileys/

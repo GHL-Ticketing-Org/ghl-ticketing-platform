@@ -21,6 +21,24 @@ const playfair = Playfair_Display({
 export const metadata: Metadata = {
   title: "GHL Lago Titicaca | Ticketing Premium",
   description: "Asegura tu lugar en los eventos más exclusivos.",
+  // Favicon e iconos de instalación generados desde public/images/Logo-final.png.
+  // El logo original es 760x619 (no cuadrado), por eso se crearon versiones
+  // cuadradas con fondo transparente (y fondo blanco para Apple, que no
+  // soporta transparencia en el icono de inicio).
+  icons: {
+    icon: [
+      { url: "/images/icons/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/images/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/images/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      {
+        url: "/images/icons/apple-touch-icon-180x180.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
   // Chrome (Google Translate) reescribe nodos de texto antes de hidratar y
   // provoca un hydration mismatch que deja la página sin interactividad.
   // Safari no traduce automáticamente, por eso el fallo solo se veía allí.

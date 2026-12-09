@@ -21,13 +21,16 @@ const playfair = Playfair_Display({
 export const metadata: Metadata = {
   title: "GHL Lago Titicaca | Ticketing Premium",
   description: "Asegura tu lugar en los eventos más exclusivos.",
-  // Favicon e iconos de instalación generados desde public/images/Logo-final.png.
-  // El logo original es 760x619 (no cuadrado), por eso se crearon versiones
-  // cuadradas con fondo transparente (y fondo blanco para Apple, que no
-  // soporta transparencia en el icono de inicio).
+  // Favicon e iconos de instalación generados desde el símbolo "ghl" de
+  // public/images/logo-ghl-transparente.png (sin el texto inferior, para que
+  // se lea nítido en tamaños pequeños). Versiones 2x (64/128 px) incluidas
+  // para pantallas HiDPI; Apple usa fondo blanco porque iOS no admite
+  // transparencia en el icono de inicio.
   icons: {
     icon: [
       { url: "/images/icons/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/images/icons/favicon-64x64.png", sizes: "64x64", type: "image/png" },
+      { url: "/images/icons/favicon-128x128.png", sizes: "128x128", type: "image/png" },
       { url: "/images/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
       { url: "/images/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
     ],

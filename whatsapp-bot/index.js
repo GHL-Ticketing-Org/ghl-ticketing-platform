@@ -2,8 +2,9 @@
 // ============================================================
 // Microservicio de WhatsApp (gratuito) usando Baileys.
 //
-// - Mantiene una sesión de WhatsApp Web guardada en ./auth_info_baileys
-//   (escaneas el QR una sola vez).
+// - Mantiene la sesión de WhatsApp Web en MongoDB (colección
+//   baileys_auth) y vincula el dispositivo con un código de
+//   emparejamiento de 8 dígitos (no usa QR).
 // - Responde automáticamente "¡Hola!" a quien le escriba por primera
 //   vez, para romper el hielo y evitar el bloqueo anti-spam.
 // - Expone HTTP para que Next.js le pida enviar mensajes:
@@ -17,7 +18,6 @@
 import express from "express";
 import { MongoClient } from "mongodb";
 import pino from "pino";
-import qrcode from "qrcode-terminal";
 import makeWASocket, {
   Browsers,
   BufferJSON,
@@ -41,6 +41,11 @@ const SESSION_ID = process.env.WHATSAPP_SESSION_ID?.trim() || "principal";
 const BOT_TOKEN = process.env.WHATSAPP_BOT_TOKEN?.trim() || "";
 const DEFAULT_COUNTRY_CODE =
   (process.env.WHATSAPP_DEFAULT_COUNTRY_CODE || "51").replace(/\D/g, "") || "51";
+// Número de la empresa que se vincula al bot (solo dígitos, con código
+// de país). Baileys lo usa para pedir el código de emparejamiento.
+const PAIRING_PHONE_NUMBER =
+  (process.env.WHATSAPP_PAIRING_PHONE || "51962835818")
+    .replace(/\D/g, "") || "51962835818";
 const MAX_MESSAGE_LENGTH = 4096;
 const RECONNECT_DELAY_MS = 3000;
 // Anti-bloqueo: simula que una persona está escribiendo antes de enviar.
@@ -71,11 +76,13 @@ const AUTO_REPLY_COOLDOWN_MS = parsePositiveInt(
 // ── Estado del socket ────────────────────────────────────────
 /** @type {import('@whiskeysockets/baileys').WASocket | null} */
 let sock = null;
-/** "starting" | "connecting" | "qr" | "connected" | "disconnected" */
+/** "starting" | "connecting" | "pairing" | "connected" | "disconnected" */
 let connectionStatus = "starting";
 let isConnecting = false;
 let shuttingDown = false;
 let reconnectTimer = null;
+/** Evita pedir más de un código de emparejamiento por socket. */
+let pairingCodeRequested = false;
 /** @type {Map<string, number>} jid -> timestamp de la última bienvenida */
 const autoReplySentAt = new Map();
 /** @type {Map<string, object>} jid -> key del último mensaje entrante */
@@ -222,18 +229,83 @@ function scheduleReconnect(delayMs = RECONNECT_DELAY_MS) {
   }, delayMs);
 }
 
+// ── Código de emparejamiento (Pairing Code) ──────────────────
+/** Da formato "ABCD1234" -> "ABCD-1234" para facilitar el tecleo. */
+function formatPairingCode(code) {
+  const clean = String(code ?? "")
+    .replace(/[^A-Za-z0-9]/g, "")
+    .toUpperCase();
+  if (clean.length !== 8) return clean;
+  return `${clean.slice(0, 4)}-${clean.slice(4)}`;
+}
+
+/**
+ * Solicita a WhatsApp el código de emparejamiento de 8 dígitos.
+ * Solo se ejecuta si NO hay una sesión guardada (creds.registered),
+ * para no interrumpir un bot ya vinculado.
+ */
+async function requestPairingCode(socket) {
+  if (pairingCodeRequested) return;
+
+  if (socket.authState?.creds?.registered) {
+    console.log(
+      "[whatsapp] Sesión guardada detectada: no se solicita código de emparejamiento."
+    );
+    return;
+  }
+
+  pairingCodeRequested = true;
+  connectionStatus = "pairing";
+
+  try {
+    const rawCode = await socket.requestPairingCode(PAIRING_PHONE_NUMBER);
+    const code = formatPairingCode(rawCode);
+
+    if (!code) {
+      // Permite reintentar en el siguiente aviso de Baileys.
+      pairingCodeRequested = false;
+      console.error(
+        "[whatsapp] WhatsApp no devolvió un código de emparejamiento válido. Se reintentará en el próximo intento de conexión."
+      );
+      return;
+    }
+
+    console.log(
+      [
+        "",
+        "[whatsapp] ═══════════════════════════════════════════════════",
+        `[whatsapp] CÓDIGO DE EMPAREJAMIENTO: ${code}`,
+        `[whatsapp] Cuenta a vincular: ${PAIRING_PHONE_NUMBER}`,
+        "[whatsapp] En el teléfono: WhatsApp > Dispositivos vinculados",
+        "[whatsapp] > Vincular con número de teléfono e ingresa el código.",
+        "[whatsapp] Compártelo con TI. Si expira, reinicia el servicio para generar otro.",
+        "[whatsapp] ═══════════════════════════════════════════════════",
+        "",
+      ].join("\n")
+    );
+  } catch (err) {
+    // Permitimos reintentar en el siguiente aviso de Baileys.
+    pairingCodeRequested = false;
+    console.error(
+      "[whatsapp] No se pudo obtener el código de emparejamiento:",
+      err?.message || err
+    );
+  }
+}
+
 function handleConnectionUpdate(socket, update) {
   const { connection, lastDisconnect, qr } = update;
 
   if (qr) {
-    connectionStatus = "qr";
-    console.log(
-      "\n[whatsapp] Escanea este código QR desde WhatsApp > Dispositivos vinculados > Vincular dispositivo:\n"
-    );
-    qrcode.generate(qr, { small: true });
-    console.log(
-      "\n[whatsapp] El QR se renueva solo. Si expira, espera el siguiente.\n"
-    );
+    // Baileys emite `qr` cuando no hay una sesión válida. En lugar de
+    // imprimir el QR, pedimos un código de emparejamiento de 8 dígitos.
+    connectionStatus = "pairing";
+    requestPairingCode(socket).catch((err) => {
+      console.error(
+        "[whatsapp] Error inesperado al solicitar el código de emparejamiento:",
+        err?.message || err
+      );
+    });
   }
 
   if (connection === "connecting") {
@@ -267,7 +339,8 @@ function handleConnectionUpdate(socket, update) {
     if (loggedOut) {
       console.error(
         "[whatsapp] El dispositivo fue desvinculado desde el teléfono. " +
-          "Borra la carpeta auth_info_baileys y vuelve a arrancar el bot para escanear un QR nuevo."
+          `Borra la sesión de MongoDB (colección "${MONGODB_AUTH_COLLECTION}", documentos con prefijo "${SESSION_ID}:") ` +
+          "y reinicia el bot para generar un nuevo código de emparejamiento."
       );
       return;
     }
@@ -299,6 +372,9 @@ async function connectToWhatsApp() {
     }
 
     console.log("[whatsapp] Iniciando socket de Baileys...");
+
+    // Cada socket nuevo puede pedir un código de emparejamiento nuevo.
+    pairingCodeRequested = false;
 
     const socket = makeWASocket({
       ...(version ? { version } : {}),
@@ -622,7 +698,7 @@ app.post("/send-ticket", async (req, res) => {
     return res.status(503).json({
       success: false,
       error:
-        "El bot de WhatsApp no está conectado. Revisa la terminal del bot y escanea el QR.",
+        "El bot de WhatsApp no está conectado. Revisa la terminal del bot y vincula el dispositivo con el código de emparejamiento.",
       status: connectionStatus,
       retryable: true,
     });

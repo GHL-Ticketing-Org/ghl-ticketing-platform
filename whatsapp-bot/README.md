@@ -24,7 +24,8 @@ interactuado con el número del bot.
 
 - **Node.js 20 o superior**.
 - Un número de WhatsApp activo (puede ser el del negocio).
-- El teléfono debe poder abrir WhatsApp para escanear el QR la primera vez.
+- El teléfono debe poder abrir WhatsApp (**Ajustes → Dispositivos vinculados**)
+  para ingresar el código de emparejamiento la primera vez.
 
 ## 2. Instalación
 
@@ -35,30 +36,37 @@ cd whatsapp-bot
 npm install
 ```
 
-## 3. Arranque y vinculación (QR)
+## 3. Arranque y vinculación (código de emparejamiento)
 
 ```bash
 npm start
 # equivalente a: node index.js
 ```
 
-En la terminal aparecerá algo así:
+Si **no hay una sesión guardada** en MongoDB, el bot solicita a WhatsApp un
+código de emparejamiento y lo muestra en la terminal:
 
 ```
-[whatsapp] HTTP escuchando en http://0.0.0.0:3001 (POST /send-ticket, GET /health)
-[whatsapp] Escanea este código QR desde WhatsApp > Dispositivos vinculados > Vincular dispositivo:
-
-█████████████████████████
-█ ▄▄▄▄▄ █▀ ... (QR) ... █
-█████████████████████████
+[whatsapp] ═══════════════════════════════════════════════════
+[whatsapp] CÓDIGO DE EMPAREJAMIENTO: ABCD-1234
+[whatsapp] Cuenta a vincular: 51962835818
+[whatsapp] En el teléfono: WhatsApp > Dispositivos vinculados
+[whatsapp] > Vincular con número de teléfono e ingresa el código.
+[whatsapp] Compártelo con TI. Si expira, reinicia el servicio para generar otro.
+[whatsapp] ═══════════════════════════════════════════════════
 ```
 
 Pasos en el teléfono:
 
 1. Abre **WhatsApp**.
 2. Entra a **Ajustes → Dispositivos vinculados** (o menú ⋮ → Dispositivos vinculados).
-3. Toca **Vincular un dispositivo**.
-4. Escanea el QR de la terminal.
+3. Toca **Vincular con número de teléfono**.
+4. Escribe el código de 8 caracteres que muestra la terminal.
+
+El número que se vincula se toma de `WHATSAPP_PAIRING_PHONE` y, si no está
+definida, usa el de la empresa: **51962835818**. El código solo se pide cuando
+`creds.registered` es `false`; si ya existe una sesión, el bot se conecta sin
+solicitar nada.
 
 Cuando termine verás:
 
@@ -67,8 +75,9 @@ Cuando termine verás:
 ```
 
 La sesión queda guardada en **MongoDB Atlas** (colección `baileys_auth`), por
-lo que **solo escaneas el QR una vez**, incluso si Render reinicia o redespliega
-el servicio. En los siguientes arranques se reconecta solo.
+lo que **solo vinculas el dispositivo una vez**, incluso si Render reinicia o
+redespliega el servicio. En los siguientes arranques se reconecta solo y no
+vuelve a pedir código.
 
 > ⚠️ Mantén la terminal abierta mientras quieras enviar mensajes. El bot es un
 > proceso aparte del Next.js.
@@ -103,7 +112,7 @@ curl http://127.0.0.1:3001/health
 
 `status` es siempre `"ok"` y el HTTP `200` mientras el proceso esté vivo
 (ideal para monitores). El estado real de la sesión está en `bot`
-(`connected`, `qr`, `connecting`, `disconnected`). La ruta es **pública**,
+(`connected`, `pairing`, `connecting`, `disconnected`). La ruta es **pública**,
 no requiere `x-bot-token`.
 
 Si `ok` es `false`, el bot aún no está vinculado o está reconectando.
@@ -164,7 +173,8 @@ Códigos de respuesta de `/send-ticket`:
 - `200`: mensaje aceptado por WhatsApp.
 - `400`: falta `phone`/`message`, JSON inválido o teléfono inválido.
 - `401`: token incorrecto (solo si configuraste `WHATSAPP_BOT_TOKEN`).
-- `503`: el bot no está conectado (aún no escaneaste el QR / reconectando).
+- `503`: el bot no está conectado (falta vincular el dispositivo con el código
+  de emparejamiento o está reconectando).
 - `502`: WhatsApp rechazó el envío.
 
 ## 6. Integración con Next.js
@@ -243,8 +253,8 @@ Variables opcionales:
 
 En Vercel el código corre en contenedores serverless efímeros. **No puedes
 ejecutar el bot ahí** (necesita un proceso persistente, una sesión de WhatsApp
-Web y un QR). Tampoco sirve `http://localhost:3001`: en Vercel `localhost` es
-el propio contenedor, no tu PC.
+Web y un código de emparejamiento). Tampoco sirve `http://localhost:3001`: en
+Vercel `localhost` es el propio contenedor, no tu PC.
 
 ### Arquitectura recomendada
 
@@ -254,7 +264,7 @@ Cliente / Admin
       ▼
 Next.js en Vercel  ──POST https──▶  VPS (bot Baileys)
    (WHATSAPP_BOT_URL)                 IP pública / dominio
-                                      proceso persistente + auth_info_baileys
+                                      proceso persistente + sesión en MongoDB
 ```
 
 ### Pasos
@@ -287,7 +297,8 @@ Next.js en Vercel  ──POST https──▶  VPS (bot Baileys)
    npm start
    ```
 
-   Escanea el QR con el teléfono del negocio (ver [§3](#3-arranque-y-vinculación-qr)).
+   Vincula el dispositivo con el código de emparejamiento que aparece en la
+   terminal (ver [§3](#3-arranque-y-vinculación-código-de-emparejamiento)).
 
 4. **Abre el puerto en el firewall** y, muy recomendable, ponlo detrás de
    HTTPS con un proxy inverso (Caddy, Nginx + Let's Encrypt) usando un
@@ -440,25 +451,24 @@ git push origin main
 > No definas `PORT`: Render lo inyecta automáticamente y `index.js` ya lee
 > `process.env.PORT || 3001`. El contenedor escucha en `0.0.0.0`.
 
-### 9.5 Escanear el QR desde los logs de Render
+### 9.5 Vincular el bot desde los logs de Render
 
 1. Abre el servicio en Render → pestaña **Logs**.
 2. Busca el bloque:
 
    ```
-   [whatsapp] Escanea este código QR desde WhatsApp > Dispositivos vinculados > Vincular dispositivo:
-   █████████████████████████
-   █ ▄▄▄▄▄ █▀ ... (QR) ... █
-   █████████████████████████
+   [whatsapp] ═══════════════════════════════════════════════════
+   [whatsapp] CÓDIGO DE EMPAREJAMIENTO: ABCD-1234
+   [whatsapp] Cuenta a vincular: 51962835818
+   [whatsapp] En el teléfono: WhatsApp > Dispositivos vinculados
+   [whatsapp] > Vincular con número de teléfono e ingresa el código.
+   [whatsapp] ═══════════════════════════════════════════════════
    ```
 
 3. En el teléfono del negocio: **WhatsApp → Ajustes → Dispositivos vinculados
-   → Vincular un dispositivo** y escanea el QR de la pantalla.
-4. Si el QR del log no se deja escanear (la fuente del visor lo deforma):
-   - abre los logs en ventana completa y acerca el teléfono,
-   - sube el brillo de la pantalla y prueba de nuevo,
-   - o pulsa **Download logs**, abre el archivo en un editor con fuente
-     monoespaciada (Consolas, Courier New) y escanéalo desde ahí.
+   → Vincular con número de teléfono** e ingresa el código de 8 caracteres.
+4. Comparte el código con el encargado de TI por un canal interno; no lo
+   publiques en tickets ni en documentación.
 5. Cuando se vincule verás:
 
    ```
@@ -468,8 +478,9 @@ git push origin main
 6. Verifica: `https://<servicio>.onrender.com/health` debe devolver
    `{"status":"ok","bot":"connected",...}`.
 
-> ⏳ El primer arranque tras un spin-down puede tardar 30–60 s. El QR se
-> regenera cada ~20 s si nadie lo escanea; usa siempre el más reciente.
+> ⏳ El código de emparejamiento caduca a los pocos minutos. Si nadie lo usa,
+> reinicia el servicio (**Manual Deploy → Restart**) para generar uno nuevo.
+> No se pide código si la sesión ya está guardada en MongoDB.
 
 ### 9.6 Apuntar Vercel al bot de Render
 
@@ -535,6 +546,7 @@ reinicia el temporizador de inactividad de Render.
 | `MONGODB_DB`                     | `ghl_ticketing`          | Base de datos donde vive la sesión. |
 | `MONGODB_AUTH_COLLECTION`        | `baileys_auth`           | Colección de credenciales/keys. |
 | `WHATSAPP_SESSION_ID`            | `principal`              | Prefijo de documentos; permite varias sesiones en la misma BD. |
+| `WHATSAPP_PAIRING_PHONE`         | `51962835818`            | Número de la empresa (solo dígitos) al que se vincula el dispositivo. |
 | `WHATSAPP_DEFAULT_COUNTRY_CODE`  | `51`                     | Código de país para números locales. |
 | `WHATSAPP_AUTO_REPLY`            | `true`                   | Responde la bienvenida a mensajes entrantes. Ver §7. |
 | `WHATSAPP_TYPING_DELAY_MS`       | `3000`                   | Espera (ms) tras marcar "escribiendo..." antes de enviar. Reduce el riesgo de bloqueo por spam. |
@@ -561,15 +573,14 @@ WHATSAPP_BOT_TOKEN="un-secreto-largo"
 
 | Síntoma | Solución |
 | ------- | -------- |
-| `503` / "no está conectado" | Escanea el QR en la terminal del bot. Revisa `/health`. |
-| El QR no aparece | El bot puede estar reconectando; espera unos segundos o reinícialo. |
-| El QR se ve con símbolos raros | Usa Windows Terminal (no el conhost antiguo) o ejecuta `chcp 65001` antes de `npm start`. |
-| "El dispositivo fue desvinculado" | Borra los documentos de `baileys_auth` (prefijo `principal:`) y vuelve a arrancar para escanear un QR nuevo. |
+| `503` / "no está conectado" | Vincula el dispositivo con el código de emparejamiento de la terminal. Revisa `/health`. |
+| No aparece el código de emparejamiento | El bot puede estar reconectando o ya tiene sesión guardada; espera unos segundos o reinícialo. |
+| "El dispositivo fue desvinculado" | Borra los documentos de `baileys_auth` (prefijo `principal:`) y reinicia para generar un código nuevo. |
 | `EADDRINUSE` en el puerto 3001 | Ya hay otro proceso usando el puerto. Ciérralo o cambia `WHATSAPP_BOT_PORT`. |
 | `fetch failed` en los logs de Vercel | `WHATSAPP_BOT_URL` apunta a `localhost` o a una IP privada. Debe ser la URL pública de Render (§9) o del VPS (§8). |
 | Vercel responde timeout al bot | El servicio está dormido (Render free) o no acepta conexiones desde fuera: revisa firewall, `WHATSAPP_BOT_HOST=0.0.0.0`, puerto y proxy inverso. En Render, usa UptimeRobot (§9.7). |
-| Render muestra el servicio como *Live* pero WhatsApp no envía | La sesión no está vinculada: busca el QR en los logs y escanéalo (§9.5). `/health` debe devolver `"bot":"connected"`. |
-| Render reinicia y el bot pide QR otra vez | Falta `MONGODB_URI` o es inválida: sin Mongo la sesión no persiste. Revisa los logs al arrancar. |
+| Render muestra el servicio como *Live* pero WhatsApp no envía | La sesión no está vinculada: busca el código en los logs e ingrésalo (§9.5). `/health` debe devolver `"bot":"connected"`. |
+| Render reinicia y el bot pide código otra vez | Falta `MONGODB_URI` o es inválida: sin Mongo la sesión no persiste. Revisa los logs al arrancar. |
 | Render tarda mucho en el primer mensaje | Spin-down por inactividad: configura UptimeRobot cada 5 min (§9.7) y sube `WHATSAPP_BOT_TIMEOUT_MS` en Vercel. |
 | Mensajes no llegan aunque el bot devuelva `success` | Política anti-spam: el número nunca escribió al bot. Pídele que envíe "Hola" una vez (la respuesta automática lo desbloquea) o usa el correo como canal principal. |
 | Mensajes no llegan (local) | Verifica que el número tenga WhatsApp y el formato internacional. |

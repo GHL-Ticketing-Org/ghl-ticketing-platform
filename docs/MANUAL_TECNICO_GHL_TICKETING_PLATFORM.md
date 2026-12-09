@@ -171,7 +171,7 @@ PostgreSQL 17.12 verificado; DB `postgres`. Pooler `aws-2-us-east-1.pooler.supab
 
 Esquemas verificados: public, auth, storage, realtime, vault, extensions, graphql, graphql_public. Extensiones: pg_stat_statements, pgcrypto, plpgsql, supabase_vault, uuid-ossp. Hay 29 tablas en `public`; **RLS está deshabilitado en las 29**. Grants verificados: `anon` y `authenticated` tienen `REFERENCES`, `TRIGGER` y `TRUNCATE` sobre las 29 tablas, pero **no** tienen `SELECT`, `INSERT`, `UPDATE` ni `DELETE`. Es un privilegio excesivo (no cumple mínimo privilegio), aunque no habilita lectura/escritura directa por PostgREST. Las tablas internas de `storage` sí tienen RLS habilitado, pero no hay políticas: el acceso se hace con `service_role`, que las omite. No habilitar políticas a ciegas en producción.
 
-Entidades identificadas: Event, Order, OrderItem, Ticket, User, Role, EventZone, EventProduct, CatalogItem, Venue, ScanLog, DeliveryLog, AuditLog, EmailLog, SheetSyncQueue, SiteContent, GoogleReview. El esquema tiene **860 líneas** y está disponible en `prisma/schema.prisma` (29 modelos). Siete de las 29 tablas son legado B2B (`Salon`, `Propuesta`, `PropuestaItem`, `Pago`, `Voucher`, `AdminUser`, `ItemCatering`); las 22 restantes corresponden al dominio de ticketing. El ERD exacto puede reconstruirse del schema; este documento solo declara dependencias funcionales.
+Entidades identificadas: Event, Order, OrderItem, Ticket, User, Role, EventZone, EventProduct, CatalogItem, Venue, ScanLog, DeliveryLog, AuditLog, EmailLog, SheetSyncQueue, SiteContent, GoogleReview. El esquema tiene **860 líneas** y está disponible en `prisma/schema.prisma` (29 modelos). Siete de las 29 tablas son legado B2B (`Salon`, `Propuesta`, `PropuestaItem`, `Pago`, `Voucher`, `AdminUser`, `ItemCatering`); las 22 restantes corresponden a la plataforma de ticketing. El ERD exacto puede reconstruirse del schema; este documento solo declara dependencias funcionales.
 
 ```mermaid
 flowchart LR
@@ -255,7 +255,7 @@ Proyecto GCP indicado en inventario; Sheets API; cuenta `bot-sheets@project-3a6b
 
 Bot `whatsapp-bot/index.js`, cuenta personal, número vinculado pendiente de confirmar (distinto del contacto ejecutivo). Baileys no es API oficial; riesgo de suspensión y cambios de protocolo. Considerar WhatsApp Business Platform oficial. Sesión en Atlas, DB `ghl_ticketing`, colección `baileys_auth` (default del código), ID `principal`. Acceso de red 0.0.0.0/0 declarado; restringir mediante arquitectura compatible, usuario mínimo y TLS.
 
-`GET /health`; `POST /send-ticket` con `x-bot-token`. Si `WHATSAPP_BOT_TOKEN` está vacío, el bot **no exige token**; verificar que esté definido en producción. Payload: `{"phone":"<destinatario autorizado>","message":"<texto y enlace>"}`. Respuesta `success/to/messageId` o `success/error`. Envía enlace, no PDF. Timeout 60 s (default de `lib/whatsapp.ts`). **No hay reintentos automáticos en `lib/whatsapp.ts`**: un fallo se devuelve como `whatsappError` y la venta continúa; no hay cola persistente. Auto respuesta de bienvenida con cooldown de una hora/contacto, retraso 3 s y envío en dos partes si `WHATSAPP_AUTO_REPLY` no es `false`. Reconexión y recuperación de sesión en el bot. Si sesión inválida, revisar logs privados y vincular desde dispositivo autorizado; no publicar QR. No iniciar dos instancias con misma sesión. No borrar colección sin autorización y plan de revinculación. Si cuenta suspendida, usar canales alternativos y procedimiento oficial de revisión; no eludir restricciones.
+`GET /health`; `POST /send-ticket` con `x-bot-token`. Si `WHATSAPP_BOT_TOKEN` está vacío, el bot **no exige token**; verificar que esté definido en producción. Payload: `{"phone":"<destinatario autorizado>","message":"<texto y enlace>"}`. Respuesta `success/to/messageId` o `success/error`. Envía enlace, no PDF. Timeout 60 s (default de `lib/whatsapp.ts`). **No hay reintentos automáticos en `lib/whatsapp.ts`**: un fallo se registra como `whatsappError` en la orden y la venta continúa; no hay cola persistente. Auto respuesta de bienvenida con cooldown de una hora/contacto y retraso de 3 s si `WHATSAPP_AUTO_REPLY` no es `false`; los mensajes de ticket con enlace se dividen en dos partes. Reconexión y recuperación de sesión en el bot. Si sesión inválida, revisar logs privados y vincular desde dispositivo autorizado; no publicar QR. No iniciar dos instancias con misma sesión. No borrar colección sin autorización y plan de revinculación. Si cuenta suspendida, usar canales alternativos y procedimiento oficial de revisión; no eludir restricciones.
 
 ## 10. Instalación local
 
@@ -398,15 +398,15 @@ Priorización cualitativa propuesta, no pentest. P0 antes de primer evento; P1 a
 | P0 | AuditLog consultable por Coordinador, no solo Superadmin | Confirmar alcance; restringir el endpoint si se requiere exclusividad |
 | P0 | Sin backup independiente ni restauración | Copia cifrada y restauración probada |
 | P0 | Sin continuidad offline ni redundancia | Protocolo aprobado, equipos/red alterna y simulacro |
-| P0 | Sin evento real ni pruebas de carga | Pruebas funcionales, concurrencia y carga con criterios aprobados |
+| P0 | Sin evento real ni pruebas de carga (según declaración) | Pruebas funcionales, concurrencia y carga con criterios aprobados |
 | P0 | Dependencia de cuenta titular única | Segundo administrador y recuperación probada |
 | P1 | db push y migraciones sin historial | Baseline validado y migrate deploy |
-| P1 | Hobby comercial y cuotas gratuitas | Validar términos y capacidad; presupuesto aprobado |
+| P1 | Plan Hobby y cuotas gratuitas (declarado) | Validar términos y capacidad; presupuesto aprobado |
 | P1 | Bot fijado a Node 20 (EOL) y raíz sin `engines` | LTS compatible, pin en raíz y Vercel, build reproducible |
 | P1 | JWT de 30 días y revocación incierta | Verificar estado del usuario y revocación en operaciones |
 | P1 | Middleware no revalida `isActive` por request | Añadir comprobación o revocación de sesión |
-| P1 | Atlas abierto a todas IP | Restringir red y privilegios con solución compatible |
-| P1 | Baileys no oficial y Render suspendido | Canal alternativo, evaluar servicio pago y API oficial |
+| P1 | Atlas supuestamente abierto a todas IP (declarado) | Restringir red y privilegios con solución compatible |
+| P1 | Baileys no oficial; Render suspendido según declaración | Canal alternativo, evaluar servicio pago y API oficial |
 | P1 | Sin scheduler de colas: 6 endpoints existen pero no están programados | Programar cron autenticado, bloqueo de concurrencia, idempotencia y alertas |
 | P1 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` declarada pero sin uso | Retirarla o documentarla como legado; no exponer claves innecesarias |
 | P1 | Sin monitoreo ni soporte formal | Alertas, responsables, escalamiento y guardia de eventos |

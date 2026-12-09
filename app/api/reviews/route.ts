@@ -14,6 +14,7 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { GOOGLE_REVIEWS_STATS_KEY } from "@/lib/google-reviews-sync";
 import {
   SAMPLE_REVIEWS,
   avatarFor,
@@ -35,28 +36,54 @@ function averageRating(reviews: { rating: number }[]): number {
 export async function GET() {
   try {
     // ── 1. Reseñas almacenadas ───────────────────────────────
-    const [dbReviews, dbTotal] = await Promise.all([
+    const [dbReviews, dbTotal, stats] = await Promise.all([
       prisma.googleReview.findMany({
         where: { isHidden: false },
-        orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
+        // Más recientes por fecha real de Google, no por fecha de importación.
+        orderBy: [
+          { isPinned: "desc" },
+          { publishedAt: { sort: "desc", nulls: "last" } },
+          { createdAt: "desc" },
+        ],
         take: 10,
       }),
       prisma.googleReview.count({ where: { isHidden: false } }),
+      prisma.siteContent.findUnique({
+        where: { key: GOOGLE_REVIEWS_STATS_KEY },
+      }),
     ]);
+
+    const statsContent =
+      stats &&
+      stats.content &&
+      typeof stats.content === "object" &&
+      !Array.isArray(stats.content)
+        ? (stats.content as { rating?: unknown; total?: unknown })
+        : null;
+
+    const googleRating =
+      typeof statsContent?.rating === "number" ? statsContent.rating : null;
+    const googleTotal =
+      typeof statsContent?.total === "number" ? statsContent.total : null;
 
     if (dbReviews.length > 0) {
       return NextResponse.json(
         {
-          rating: averageRating(dbReviews),
-          total: dbTotal,
+          // Nota real de Google (4.5) si el sync ya la guardó; si no, promedio
+          // de las tarjetas disponibles.
+          rating: googleRating ?? averageRating(dbReviews),
+          total: googleTotal ?? dbTotal,
+          visibleTotal: dbTotal,
           source: "database",
           reviews: dbReviews.map((r) => ({
             id: r.id,
+            externalId: r.externalId,
             author: r.author,
             photo: r.photo || avatarFor(r.author),
             rating: r.rating,
             text: r.text,
             time: r.time || "Reciente",
+            publishedAt: r.publishedAt?.toISOString() ?? null,
             isPinned: r.isPinned,
             link: r.link || getGoogleReviewsLink(),
           })),

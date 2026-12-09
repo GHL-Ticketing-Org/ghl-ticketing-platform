@@ -843,18 +843,21 @@ model SiteContent {
 }
 
 model GoogleReview {
-  id        String   @id @default(cuid())
-  author    String
-  photo     String?
-  rating    Int      @default(5)
-  text      String   @db.Text
-  time      String?
-  link      String?
-  isPinned  Boolean  @default(false)
-  isHidden  Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String    @id @default(cuid())
+  externalId  String?   @unique
+  author      String
+  photo       String?
+  rating      Int       @default(5)
+  text        String    @db.Text
+  time        String?
+  publishedAt DateTime?
+  link        String?
+  isPinned    Boolean   @default(false)
+  isHidden    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([isHidden, isPinned])
+  @@index([isHidden, publishedAt])
   @@map("google_reviews")
 }

@@ -4,6 +4,8 @@
   import Link from "next/link";
   import Image from "next/image";
   import { useEffect, useState, useRef } from "react";
+  import { formatDistanceToNow } from "date-fns";
+  import { es } from "date-fns/locale";
   import { Ticket, MapPin, ChevronRight, ChevronLeft, Star, Calendar, ArrowRight, Zap, Utensils, Music, PartyPopper, Sparkles, ArrowUp, Share2, Plus, Minus } from "lucide-react";
   import GalleryModal from "@/components/galeria/GalleryModal";
   import PublicHeader from "@/components/PublicHeader";
@@ -14,6 +16,16 @@
 
   // Permanencia exacta de cada evento en el carrusel del Home: 8 s.
   const HERO_ROTATION_MS = 8000;
+
+  // La fecha relativa se calcula en el render a partir de la fecha real de
+  // Google (publishedAt), para que "hace 3 días" envejezca correctamente
+  // aunque la reseña se haya importado hace meses.
+  function formatReviewDate(publishedAt?: string | null, fallback?: string) {
+    if (!publishedAt) return fallback || "Reciente";
+    const date = new Date(publishedAt);
+    if (Number.isNaN(date.getTime())) return fallback || "Reciente";
+    return formatDistanceToNow(date, { addSuffix: true, locale: es });
+  }
 
   // --- COMPONENTE CONTADOR MINIMALISTA ---
   function CountdownMinimalista({ targetDate }: { targetDate: Date }) {
@@ -348,6 +360,7 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
     const [rotationKey, setRotationKey] = useState(0);
     const [googleReviews, setGoogleReviews] = useState<any[]>([]);
     const [googleRating, setGoogleRating] = useState<number | null>(null);
+    const [googleTotal, setGoogleTotal] = useState<number | null>(null);
     const [reviewsSource, setReviewsSource] = useState<string>("");
     const [isReviewsLoading, setIsReviewsLoading] = useState(true);
     const [isFaqOpen, setIsFaqOpen] = useState(false);
@@ -371,6 +384,7 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
           if (!data.error && data.reviews) {
             setGoogleReviews(data.reviews);
             setGoogleRating(data.rating);
+            setGoogleTotal(typeof data.total === "number" ? data.total : null);
             setReviewsSource(data.source || "");
           }
         } catch (err) {
@@ -713,7 +727,9 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
                 <span className="text-sm text-gray-500 font-medium ml-2">
                   {reviewsSource === "fallback"
                     ? "(Testimonios de nuestros huéspedes)"
-                    : "(Basado en reseñas de Google Maps)"}
+                    : googleTotal
+                      ? `(Basado en ${googleTotal.toLocaleString("es-PE")} reseñas de Google Maps)`
+                      : "(Basado en reseñas de Google Maps)"}
                 </span>
               </div>
             )}
@@ -749,7 +765,7 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
                     <img src={review.photo} alt={review.author} className="w-12 h-12 rounded-full object-cover border-2 border-[#C5A059]" />
                     <div>
                       <p className="text-[#0A1F2E] font-bold text-sm uppercase tracking-wider">{review.author}</p>
-                      <p className="text-gray-500 text-xs">{review.time}</p>
+                      <p className="text-gray-500 text-xs">{formatReviewDate(review.publishedAt, review.time)}</p>
                     </div>
                     <svg className="w-5 h-5 ml-auto opacity-40 group-hover/card:opacity-100 transition-opacity" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M12.24 10.285V14.4h6.806c-.275 1.765-2.056 5.174-6.806 5.174-4.095 0-7.439-3.389-7.439-7.574s3.345-7.574 7.439-7.574c2.33 0 3.891.989 4.785 1.849l3.254-3.138C18.189 1.186 15.479 0 12.24 0c-6.635 0-12 5.365-12 12s5.365 12 12 12c6.926 0 11.52-4.869 11.52-11.726 0-.788-.085-1.39-.189-1.989H12.24z" />
@@ -758,7 +774,11 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
                   <div className="flex gap-1 mb-3 text-[#C5A059]">
                     {[1,2,3,4,5].map(s => <Star key={s} className={`w-4 h-4 ${s <= review.rating ? "fill-current" : ""}`} />)}
                   </div>
-                  <p className="text-gray-600 text-sm italic leading-relaxed line-clamp-4 flex-grow">"{review.text}"</p>
+                  <p className="text-gray-600 text-sm italic leading-relaxed line-clamp-4 flex-grow">
+                    {review.text?.trim()
+                      ? `"${review.text}"`
+                      : "Reseña sin comentario."}
+                  </p>
                   <div className="mt-6 pt-4 border-t border-gray-100 text-[10px] font-bold text-[#0F4C81] uppercase tracking-widest flex items-center gap-1 group-hover/card:text-[#C5A059] transition-colors">
                     Ver reseña original <ArrowRight className="w-3 h-3" />
                   </div>

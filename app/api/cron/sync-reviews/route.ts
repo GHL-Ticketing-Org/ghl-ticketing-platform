@@ -46,6 +46,8 @@ async function handle(req: Request) {
       {
         success: true,
         updated: result.count,
+        created: result.created,
+        refreshed: result.refreshed,
         source: result.source,
         timestamp: new Date().toISOString(),
       },

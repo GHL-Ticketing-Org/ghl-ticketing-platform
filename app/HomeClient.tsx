@@ -41,21 +41,21 @@
     if (!timeLeft) return <div className="text-white font-bold text-xl tracking-widest uppercase">Evento Finalizado</div>;
 
     return (
-      <div className="flex items-center justify-center gap-2 md:gap-4 font-display font-black text-white drop-shadow-[0_4px_10px_rgba(0,0,0,0.9)]">
+      <div className="flex items-center justify-center gap-2 md:gap-4 font-display font-black text-white">
         <div className="flex flex-col items-center">
-          <span className="text-5xl md:text-7xl tabular-nums leading-none">{String(timeLeft.days).padStart(2, '0')}</span>
+          <span className="text-5xl md:text-7xl tabular-nums leading-none [text-shadow:0_2px_10px_rgba(0,0,0,0.45)]">{String(timeLeft.days).padStart(2, '0')}</span>
         </div>
-        <span className="text-4xl md:text-6xl pb-2 opacity-50">:</span>
+        <span className="text-4xl md:text-6xl pb-2 opacity-50 [text-shadow:0_2px_8px_rgba(0,0,0,0.35)]">:</span>
         <div className="flex flex-col items-center">
-          <span className="text-5xl md:text-7xl tabular-nums leading-none">{String(timeLeft.hours).padStart(2, '0')}</span>
+          <span className="text-5xl md:text-7xl tabular-nums leading-none [text-shadow:0_2px_10px_rgba(0,0,0,0.45)]">{String(timeLeft.hours).padStart(2, '0')}</span>
         </div>
-        <span className="text-4xl md:text-6xl pb-2 opacity-50">:</span>
+        <span className="text-4xl md:text-6xl pb-2 opacity-50 [text-shadow:0_2px_8px_rgba(0,0,0,0.35)]">:</span>
         <div className="flex flex-col items-center">
-          <span className="text-5xl md:text-7xl tabular-nums leading-none">{String(timeLeft.minutes).padStart(2, '0')}</span>
+          <span className="text-5xl md:text-7xl tabular-nums leading-none [text-shadow:0_2px_10px_rgba(0,0,0,0.45)]">{String(timeLeft.minutes).padStart(2, '0')}</span>
         </div>
-        <span className="text-4xl md:text-6xl pb-2 opacity-50">:</span>
+        <span className="text-4xl md:text-6xl pb-2 opacity-50 [text-shadow:0_2px_8px_rgba(0,0,0,0.35)]">:</span>
         <div className="flex flex-col items-center">
-          <span className="text-4xl md:text-6xl tabular-nums leading-none text-[#C5A059]">{String(timeLeft.seconds).padStart(2, '0')}</span>
+          <span className="text-4xl md:text-6xl tabular-nums leading-none text-[#C5A059] [text-shadow:0_2px_10px_rgba(0,0,0,0.45)]">{String(timeLeft.seconds).padStart(2, '0')}</span>
         </div>
       </div>
     );
@@ -596,7 +596,7 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
               <h2 className="text-4xl md:text-6xl lg:text-7xl font-display font-black text-white uppercase tracking-tight mb-8 max-w-2xl drop-shadow-[0_4px_10px_rgba(0,0,0,1)]">
                 {nextEvent.title}
               </h2>
-              <div className="mb-10 drop-shadow-[0_4px_10px_rgba(0,0,0,1)]">
+              <div className="mb-10">
                 <CountdownMinimalista key={nextEvent.id} targetDate={new Date(nextEvent.startsAt)} />
               </div>
               <Link prefetch href={`/eventos/${nextEvent.slug}`} className="inline-flex items-center gap-2 bg-[#0F4C81] hover:bg-[#C5A059] text-white font-black py-4 px-10 uppercase tracking-widest text-sm transition-all duration-300 shadow-[0_10px_30px_rgba(0,0,0,0.5)] rounded-md border border-white/10 group">

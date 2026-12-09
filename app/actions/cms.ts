@@ -4,10 +4,7 @@
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-guard";
 import { revalidatePath } from "next/cache";
-import {
-  SAMPLE_REVIEWS,
-  fetchSerpApiReviews,
-} from "@/lib/google-reviews";
+import { syncGoogleReviewsFromApi as syncGoogleReviewsCore } from "@/lib/google-reviews-sync";
 
 // ============================================================
 // CMS — GESTIÓN DE CONTENIDOS
@@ -106,73 +103,7 @@ export async function createManualReview(formData: FormData) {
 }
 
 export async function syncGoogleReviewsFromApi() {
+  // La autorización vive aquí: el núcleo compartido no valida sesión.
   await requireRole("SUPERADMIN", "COORDINATOR");
-
-  const apiKey = process.env.SERPAPI_KEY?.trim();
-
-  // Sin API key se mantienen los testimonios propios (comportamiento previo).
-  if (!apiKey) {
-    let created = 0;
-    for (const sample of SAMPLE_REVIEWS) {
-      const exists = await prisma.googleReview.findFirst({
-        where: { author: sample.author, text: sample.text },
-      });
-      if (!exists) {
-        await prisma.googleReview.create({ data: sample });
-        created++;
-      }
-    }
-
-    revalidatePath("/admin/resenas");
-    revalidatePath("/api/reviews");
-    revalidatePath("/");
-    return { success: true, count: created, source: "fallback" as const };
-  }
-
-  try {
-    const google = await fetchSerpApiReviews(apiKey, { limit: 20, minRating: 0 });
-
-    if (google.reviews.length === 0) {
-      return {
-        success: false,
-        error:
-          "SerpAPI respondió sin reseñas. Revisa que el Place ID tenga opiniones públicas.",
-      };
-    }
-
-    let imported = 0;
-    for (const review of google.reviews) {
-      const existing = await prisma.googleReview.findFirst({
-        where: { author: review.author, text: review.text },
-      });
-
-      if (!existing) {
-        await prisma.googleReview.create({
-          data: {
-            author: review.author,
-            photo: review.photo,
-            rating: review.rating,
-            text: review.text,
-            time: review.time,
-            link: review.link,
-            isPinned: false,
-            // Oculta automáticamente reseñas de menos de 4 estrellas.
-            isHidden: review.rating < 4,
-          },
-        });
-        imported++;
-      }
-    }
-
-    revalidatePath("/admin/resenas");
-    revalidatePath("/api/reviews");
-    revalidatePath("/");
-    return { success: true, count: imported, source: "google" as const };
-  } catch (error: unknown) {
-    // Se propaga el detalle (p. ej. "SerpAPI 401: Invalid API key") al panel.
-    return {
-      success: false,
-      error: (error as Error)?.message || "Error conectando con SerpAPI",
-    };
-  }
+  return syncGoogleReviewsCore();
 }

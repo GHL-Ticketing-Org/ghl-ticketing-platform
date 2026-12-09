@@ -4,6 +4,10 @@
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-guard";
 import { revalidatePath } from "next/cache";
+import {
+  SAMPLE_REVIEWS,
+  fetchSerpApiReviews,
+} from "@/lib/google-reviews";
 
 // ============================================================
 // CMS — GESTIÓN DE CONTENIDOS
@@ -104,72 +108,56 @@ export async function createManualReview(formData: FormData) {
 export async function syncGoogleReviewsFromApi() {
   await requireRole("SUPERADMIN", "COORDINATOR");
 
-  const apiKey = process.env.SERPAPI_KEY;
-  if (!apiKey) {
-    // Si no hay API key, creamos unas reseñas de ejemplo corporativas
-    const samples = [
-      {
-        author: "Carlos Morales",
-        rating: 5,
-        text: "Una experiencia inigualable frente al Lago Titicaca. La acústica y la atención del personal fueron de primer nivel.",
-        time: "Hace 1 semana",
-      },
-      {
-        author: "Mariana Delgado",
-        rating: 5,
-        text: "La organización y el acceso con código QR fue súper rápido. La gastronomía del hotel complementa a la perfección cualquier velada.",
-        time: "Hace 2 semanas",
-      },
-      {
-        author: "Fernando Quispe",
-        rating: 5,
-        text: "Instalaciones impecables y vista panorámica inmejorable. Definitivamente el mejor centro de eventos de Puno.",
-        time: "Hace 1 mes",
-      },
-    ];
+  const apiKey = process.env.SERPAPI_KEY?.trim();
 
-    for (const sample of samples) {
+  // Sin API key se mantienen los testimonios propios (comportamiento previo).
+  if (!apiKey) {
+    let created = 0;
+    for (const sample of SAMPLE_REVIEWS) {
       const exists = await prisma.googleReview.findFirst({
         where: { author: sample.author, text: sample.text },
       });
       if (!exists) {
         await prisma.googleReview.create({ data: sample });
+        created++;
       }
     }
 
     revalidatePath("/admin/resenas");
-    return { success: true, count: samples.length };
+    revalidatePath("/api/reviews");
+    revalidatePath("/");
+    return { success: true, count: created, source: "fallback" as const };
   }
 
   try {
-    const placeId = "ChIJryx-QGtpXZER1zcM8A4mH0g";
-    const url = `https://serpapi.com/search.json?engine=google_maps_reviews&place_id=${placeId}&sort_by=newestFirst&hl=es&api_key=${apiKey}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Error conectando con SerpApi");
-    const data = await response.json();
+    const google = await fetchSerpApiReviews(apiKey, { limit: 20, minRating: 0 });
 
-    const reviews = data.reviews || [];
+    if (google.reviews.length === 0) {
+      return {
+        success: false,
+        error:
+          "SerpAPI respondió sin reseñas. Revisa que el Place ID tenga opiniones públicas.",
+      };
+    }
+
     let imported = 0;
-
-    for (const r of reviews) {
-      const text = r.snippet || r.text || "";
-      if (!text) continue;
-
+    for (const review of google.reviews) {
       const existing = await prisma.googleReview.findFirst({
-        where: { author: r.user?.name || "Huésped", text },
+        where: { author: review.author, text: review.text },
       });
 
       if (!existing) {
         await prisma.googleReview.create({
           data: {
-            author: r.user?.name || "Huésped",
-            photo: r.user?.thumbnail,
-            rating: r.rating || 5,
-            text,
-            time: r.date || "Reciente",
-            link: r.link,
+            author: review.author,
+            photo: review.photo,
+            rating: review.rating,
+            text: review.text,
+            time: review.time,
+            link: review.link,
             isPinned: false,
-            isHidden: (r.rating || 5) < 4, // Oculta automáticamente menos de 4 estrellas
+            // Oculta automáticamente reseñas de menos de 4 estrellas.
+            isHidden: review.rating < 4,
           },
         });
         imported++;
@@ -177,8 +165,14 @@ export async function syncGoogleReviewsFromApi() {
     }
 
     revalidatePath("/admin/resenas");
-    return { success: true, count: imported };
-  } catch (error: any) {
-    return { success: false, error: error.message };
+    revalidatePath("/api/reviews");
+    revalidatePath("/");
+    return { success: true, count: imported, source: "google" as const };
+  } catch (error: unknown) {
+    // Se propaga el detalle (p. ej. "SerpAPI 401: Invalid API key") al panel.
+    return {
+      success: false,
+      error: (error as Error)?.message || "Error conectando con SerpAPI",
+    };
   }
 }

@@ -2,7 +2,7 @@
 
 **GHL Hotel Lago Titicaca | GHL Ticketing Platform — Clon corporativo**  
 Departamento de Sistemas / TI · Uso interno confidencial  
-Versión documental 1.1 (revisión auditada) · Software 0.1.0 · Diciembre de 2026
+Versión documental 1.4 (revisión auditada) · Software 0.1.0 · Diciembre de 2026
 
 | Control documental | Valor |
 |---|---|
@@ -12,6 +12,7 @@ Versión documental 1.1 (revisión auditada) · Software 0.1.0 · Diciembre de 2
 | Fecha de entrega | Diciembre de 2026; día pendiente |
 | Revisión | Pendiente de aprobación institucional |
 | Referencia de código | Rama main; SHA auditado `f573497` (código previo a este commit documental) |
+| Revisión documental | v1.4 — 9 de diciembre de 2026: GOOGLE_SHEET_ID corregido, credenciales de staff rotadas, integración de reseñas (SerpAPI) revisada |
 
 ## Índice
 
@@ -117,6 +118,25 @@ Titular declarado de las cuentas de infraestructura: `ghl.hlt.sistemas@gmail.com
 
 Referencias de bóveda son propuestas, no entradas confirmadas. Usar gestor corporativo aprobado (p. ej. Bitwarden o 1Password); designar segundo administrador, custodiar códigos de recuperación, probar recuperación, retirar permisos del desarrollador tras transferencia y otorgar acceso temporal nominal para soporte. Registrar fecha, responsable, alcance y expiración. No almacenar QR de vinculación, secretos o sesiones en documentación.
 
+### 4.1 Credenciales de la aplicación (personal)
+
+Contraseñas rotadas el **9 de diciembre de 2026**; reemplazan las credenciales fijas del seed (`SuperAdmin2026!`, `Coord2026!`, `Scanner2026!`, `Waiter2026!`), que ya **no** son válidas. La rotación se ejecuta con `scripts/update-staff-passwords.ts` (lee las claves desde variables de entorno, no las guarda en el repositorio).
+
+| Rol | Usuario | Contraseña vigente | Panel |
+|---|---|---|---|
+| Superadmin | `superadmin@ghl.com` | `GHLadmin2026` | `/admin` |
+| Coordinador | `coordinador@ghl.com` | `GHLcoord2026` | `/coordinador` |
+| Seguridad / Scanner | `scanner@ghl.com` | `GHLscan2026` | `/scanner` |
+| Mozo | `mozo@ghl.com` | `GHLmozo2026` | `/mozos` |
+
+> **Uso interno.** Estas contraseñas son de arranque y deben migrarse a la bóveda corporativa y rotarse de forma periódica (recomendado: cada 90 días o ante cualquier sospecha). No reutilizarlas en otros servicios ni compartirlas por correo o chat. La rotación se hace con:
+>
+> ```bash
+> SUPERADMIN_PASSWORD="…" COORDINATOR_PASSWORD="…" \
+> SCANNER_PASSWORD="…" WAITER_PASSWORD="…" \
+> npx tsx scripts/update-staff-passwords.ts
+> ```
+
 ## 5. Configuración y secretos
 
 Variables verificadas en `.env`, `.env.local`, `.env.example` y `lib/env.ts`; valores sensibles omitidos. Local usa `.env` (solo `DATABASE_URL` y `DIRECT_URL`, para Prisma CLI) y `.env.local` (resto de variables). `.env.example` existe y `.gitignore` excluye `.env*`. **No se pudo verificar desde el repositorio** si Preview y Production comparten variables: depende de los *scopes* de Vercel; sí se confirmó que el entorno local usa la misma base Supabase que producción.
@@ -133,7 +153,7 @@ Variables verificadas en `.env`, `.env.local`, `.env.example` y `lib/env.ts`; va
 | NEXTAUTH_URL | URL de producción |
 | NEXT_PUBLIC_APP_URL | URL pública de aplicación |
 | QR_SECRET | Firma QR; secreto crítico. **Si falta, `lib/qr.ts` usa el fallback hardcodeado `fallback-super-secret-key-change-in-prod`**, lo que anula la seguridad de la firma. |
-| GOOGLE_SHEET_ID | Identificador de hoja; consultar inventario restringido |
+| GOOGLE_SHEET_ID | `1bK4SAy_mtQUAV7Ko4zKUZOZlIyqlfR8JZZI8QP9a7sI` (hoja **GHL Ticketing - Producción**, la misma que usa el despliegue y `.env.local`). El valor `1Xi6mVdr…` (“GHL Informes - Ventas”) pertenece al proyecto antiguo y **no** debe configurarse aquí. |
 | GOOGLE_SERVICE_ACCOUNT_JSON | Credencial JSON privada |
 | GMAIL_USER | glt.soporteti@gmail.com |
 | GMAIL_APP_PASSWORD | Secreto SMTP |
@@ -163,7 +183,7 @@ Variables verificadas en `.env`, `.env.local`, `.env.example` y `lib/env.ts`; va
 | WHATSAPP_LOG_LEVEL | silent (`render.yaml`) |
 | WHATSAPP_BOT_PORT | 3001; solo local/VPS; Render inyecta `PORT` y tiene prioridad |
 
-**Acción urgente:** tratar credenciales compartidas durante el levantamiento como potencialmente comprometidas. Rotar contraseña DB (ambas URLs), clave privilegiada Supabase, `AUTH_SECRET`/`NEXTAUTH_SECRET` (puede invalidar sesiones), App Password y token bot coordinadamente. Revisar claves GCP y Atlas y rotarlas si expuestas. `QR_SECRET` requiere plan de reemisión y contención (sección 14); mientras no esté definido, el fallback hardcodeado permite forjar QR. Cambiar la contraseña inicial del Superadmin y eliminar las credenciales fijas del seed, que también incluyen coordinador, scanner y waiter. Verificar revocación de valores anteriores y revisar logs. No se ha confirmado ninguna rotación.
+**Acción urgente:** tratar credenciales compartidas durante el levantamiento como potencialmente comprometidas. Rotar contraseña DB (ambas URLs), clave privilegiada Supabase, `AUTH_SECRET`/`NEXTAUTH_SECRET` (puede invalidar sesiones), App Password y token bot coordinadamente. Revisar claves GCP y Atlas y rotarlas si expuestas. `QR_SECRET` requiere plan de reemisión y contención (sección 14); mientras no esté definido, el fallback hardcodeado permite forjar QR. Cambiar la contraseña inicial del Superadmin y eliminar las credenciales fijas del seed, que también incluyen coordinador, scanner y waiter (**hecho el 9 de diciembre de 2026**: credenciales rotadas, ver §4.1). Verificar revocación de valores anteriores y revisar logs. El resto de rotaciones (DB, claves de Supabase/GCP/Atlas, SMTP, token del bot) sigue pendiente.
 
 ## 6. Datos y almacenamiento
 
@@ -488,4 +508,4 @@ Referencias para validación posterior (no consultadas en esta auditoría): docu
 | Documentación | `schema.prisma` está disponible (860 líneas); rama `pr-8-design-system` no está en el clon auditado |
 | Infraestructura | `Dockerfile` y `render.yaml` confirmados; Preview/Production no verificable desde el repo |
 
-**Fin del documento — versión 1.1 para revisión institucional.**
+**Fin del documento — versión 1.4 para revisión institucional.**

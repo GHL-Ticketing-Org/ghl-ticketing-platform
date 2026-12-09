@@ -1,0 +1,56 @@
+DEPENDENCIAS - VERSIONES DECLARADAS E INSTALADAS
+Generado desde package.json + package-lock.json
+
+[dependencies]
+@auth/prisma-adapter | declarada ^2.11.3 | instalada 2.11.3
+@base-ui/react | declarada ^1.9.0 | instalada 1.9.0
+@prisma/client | declarada ^5.22.0 | instalada 5.22.0
+@react-email/components | declarada ^1.0.12 | instalada 1.0.12
+@supabase/supabase-js | declarada ^2.118.0 | instalada 2.118.0
+@upstash/redis | declarada ^1.41.0 | instalada 1.41.0
+bcryptjs | declarada ^3.0.3 | instalada 3.0.3
+class-variance-authority | declarada ^0.7.1 | instalada 0.7.1
+clsx | declarada ^2.1.1 | instalada 2.1.1
+date-fns | declarada ^4.4.0 | instalada 4.4.0
+exceljs | declarada ^4.4.0 | instalada 4.4.0
+framer-motion | declarada ^14.7.1 | instalada 14.7.1
+googleapis | declarada ^189.0.0 | instalada 189.0.0
+html5-qrcode | declarada ^2.3.8 | instalada 2.3.8
+jose | declarada ^6.2.14 | instalada 6.2.14
+jspdf | declarada ^4.2.1 | instalada 4.2.1
+jspdf-autotable | declarada ^5.0.9 | instalada 5.0.9
+lucide-react | declarada ^1.63.0 | instalada 1.63.0
+next | declarada 16.4.6 | instalada 16.4.6
+next-auth | declarada ^5.0.0-beta.32 | instalada 5.0.0-beta.32
+nodemailer | declarada ^8.0.11 | instalada 8.0.11
+pdf-lib | declarada ^1.17.1 | instalada 1.17.1
+qr-code-styling | declarada ^1.9.2 | instalada 1.9.2
+qrcode | declarada ^1.5.4 | instalada 1.5.4
+qrcode.react | declarada ^4.2.0 | instalada 4.2.0
+react | declarada ^19.3.1 | instalada 19.3.1
+react-dom | declarada ^19.3.1 | instalada 19.3.1
+resend | declarada ^6.35.0 | instalada 6.35.0
+shadcn | declarada ^4.23.0 | instalada 4.23.0
+sonner | declarada ^2.0.8 | instalada 2.0.8
+tailwind-merge | declarada ^3.7.0 | instalada 3.7.0
+tw-animate-css | declarada ^1.4.0 | instalada 1.4.0
+uuid | declarada ^14.0.3 | instalada 14.0.3
+
+[devDependencies]
+@tailwindcss/postcss | declarada ^4.3.3 | instalada 4.3.3
+@tailwindcss/turbopack | declarada ^4 | instalada 4.3.3
+@types/bcryptjs | declarada ^2.4.6 | instalada 2.4.6
+@types/node | declarada ^20 | instalada 20.19.43
+@types/nodemailer | declarada ^8.0.2 | instalada 8.0.2
+@types/qrcode | declarada ^1.5.6 | instalada 1.5.6
+@types/react | declarada ^19 | instalada 19.3.0
+@types/react-dom | declarada ^19 | instalada 19.3.0
+@types/uuid | declarada ^10.0.0 | instalada 10.0.0
+dotenv | declarada ^18.0.10 | instalada 18.0.10
+eslint | declarada ^9 | instalada 9.39.5
+eslint-config-next | declarada 16.4.6 | instalada 16.4.6
+prisma | declarada ^5.22.0 | instalada 5.22.0
+tailwindcss | declarada ^4 | instalada 4.3.3
+tsx | declarada ^4.23.15 | instalada 4.23.15
+typescript | declarada ^5 | instalada 5.9.3
+

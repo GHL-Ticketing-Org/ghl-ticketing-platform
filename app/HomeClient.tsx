@@ -348,6 +348,7 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
     const [rotationKey, setRotationKey] = useState(0);
     const [googleReviews, setGoogleReviews] = useState<any[]>([]);
     const [googleRating, setGoogleRating] = useState<number | null>(null);
+    const [reviewsSource, setReviewsSource] = useState<string>("");
     const [isReviewsLoading, setIsReviewsLoading] = useState(true);
     const [isFaqOpen, setIsFaqOpen] = useState(false);
     const [isGalleryOpen, setIsGalleryOpen] = useState(false);
@@ -370,6 +371,7 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
           if (!data.error && data.reviews) {
             setGoogleReviews(data.reviews);
             setGoogleRating(data.rating);
+            setReviewsSource(data.source || "");
           }
         } catch (err) {
           console.error("Error cargando reseñas", err);
@@ -708,7 +710,11 @@ function ModalFAQ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void })
                 <div className="flex text-[#C5A059]">
                   {[1,2,3,4,5].map(s => <Star key={s} className={`w-6 h-6 ${s <= Math.round(googleRating) ? "fill-current" : ""}`} />)}
                 </div>
-                <span className="text-sm text-gray-500 font-medium ml-2">(Basado en reseñas de Google Maps)</span>
+                <span className="text-sm text-gray-500 font-medium ml-2">
+                  {reviewsSource === "fallback"
+                    ? "(Testimonios de nuestros huéspedes)"
+                    : "(Basado en reseñas de Google Maps)"}
+                </span>
               </div>
             )}
           </div>

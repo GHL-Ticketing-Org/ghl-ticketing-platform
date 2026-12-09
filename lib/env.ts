@@ -430,8 +430,19 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
     impact: "El módulo de reseñas de Google no carga datos.",
     secret: true,
   },
+  {
+    name: "GOOGLE_PLACE_ID",
+    group: "Integraciones opcionales",
+    requirement: "optional",
+    description:
+      "Place ID de Google Maps del negocio para importar reseñas con SerpAPI.",
+    howTo:
+      "Google Maps → ficha del negocio → Place ID (por defecto se usa el del hotel).",
+    impact:
+      "Sin definir se usa el Place ID del hotel incluido en el código.",
+  },
 
-  // ── Entorno ───────────────────────────────────────────────
+  // Entorno
   {
     name: "E2E_TEST",
     group: "Entorno",

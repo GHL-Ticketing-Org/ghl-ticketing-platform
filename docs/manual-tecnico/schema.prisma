@@ -1,0 +1,860 @@
+// ============================================================
+// PRISMA SCHEMA - GHL LAGO TITICACA
+// ============================================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================
+// DOMINIO LEGADO B2B — NO MODIFICAR
+// ============================================================
+
+model Salon {
+  id              String      @id @default(cuid())
+  slug            String      @unique
+  nombre          String
+  descripcion     String
+  aforoCocktail   Int
+  aforoBanquete   Int
+  aforoEscuela    Int
+  aforoAuditorio  Int
+  dimensionesM2   Float
+  alturaTechoM    Float
+  equipamiento    String[]
+  imagenPrincipal String
+  galeria         String[]
+  tourUrl         String?
+  precioBase      Decimal     @db.Decimal(10, 2)
+  activo          Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  propuestas      Propuesta[]
+
+  @@index([activo])
+}
+
+model ItemCatering {
+  id               String            @id @default(cuid())
+  categoria        CategoriaCatering
+  nombre           String
+  descripcion      String
+  precioUnitario   Decimal           @db.Decimal(10, 2)
+  imagenUrl        String?
+  maridajeSugerido String?
+  activo           Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  propuestaItems   PropuestaItem[]
+
+  @@index([categoria, activo])
+}
+
+model Propuesta {
+  id               String          @id @default(cuid())
+  codigo           String          @unique
+  estado           EstadoPropuesta @default(BORRADOR)
+  salonId          String
+  tipoEvento       TipoEvento
+  fechaEvento      DateTime
+  horaEvento       String
+  numInvitados     Int
+  restricciones    String?
+  clienteNombre    String
+  clienteEdad      Int
+  clienteTelefono  String
+  clienteEmail     String
+  clienteDocumento String
+  subtotal         Decimal         @default(0) @db.Decimal(10, 2)
+  igv              Decimal         @default(0) @db.Decimal(10, 2)
+  total            Decimal         @default(0) @db.Decimal(10, 2)
+  notasInternas    String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  pagos            Pago[]
+  salon            Salon           @relation(fields: [salonId], references: [id])
+  items            PropuestaItem[]
+  voucher          Voucher?
+
+  @@index([estado])
+  @@index([clienteEmail])
+  @@index([fechaEvento])
+}
+
+model PropuestaItem {
+  id             String        @id @default(cuid())
+  propuestaId    String
+  itemCateringId String?
+  nombreSnapshot String
+  precioUnitario Decimal       @db.Decimal(10, 2)
+  cantidad       Int
+  subtotal       Decimal       @db.Decimal(10, 2)
+  createdAt      DateTime      @default(now())
+  itemCatering   ItemCatering? @relation(fields: [itemCateringId], references: [id])
+  propuesta      Propuesta     @relation(fields: [propuestaId], references: [id], onDelete: Cascade)
+
+  @@index([propuestaId])
+}
+
+model Pago {
+  id              String     @id @default(cuid())
+  propuestaId     String
+  tipo            TipoPago
+  monto           Decimal    @db.Decimal(10, 2)
+  metodo          MetodoPago
+  numeroOperacion String
+  comprobanteUrl  String?
+  registradoPor   String
+  createdAt       DateTime   @default(now())
+  propuesta       Propuesta  @relation(fields: [propuestaId], references: [id], onDelete: Cascade)
+
+  @@index([propuestaId])
+}
+
+model Voucher {
+  id             String    @id @default(cuid())
+  propuestaId    String    @unique
+  qrToken        String    @unique
+  qrImageUrl     String?
+  emailEnviado   Boolean   @default(false)
+  emailEnviadoAt DateTime?
+  escaneado      Boolean   @default(false)
+  escaneadoAt    DateTime?
+  createdAt      DateTime  @default(now())
+  propuesta      Propuesta @relation(fields: [propuestaId], references: [id], onDelete: Cascade)
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  nombre       String
+  passwordHash String
+  rol          RolAdmin @default(EJECUTIVO)
+  activo       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}
+
+enum CategoriaCatering {
+  ENTRADA
+  FONDO
+  POSTRE
+  MARIDAJE
+  COCTEL
+  MOBILIARIO
+  AUDIOVISUAL
+}
+
+enum EstadoPropuesta {
+  BORRADOR
+  ENVIADA
+  EN_REVISION
+  APROBADA
+  PAGADA
+  COMPLETADA
+  CANCELADA
+}
+
+enum TipoEvento {
+  BODA
+  GALA
+  CORPORATIVO
+  CUMPLEANOS
+  OTRO
+}
+
+enum MetodoPago {
+  TRANSFERENCIA
+  TARJETA
+  EFECTIVO
+  YAPE_PLIN
+  LINK_PAGO
+}
+
+enum TipoPago {
+  ADELANTO
+  SALDO
+  TOTAL
+}
+
+enum RolAdmin {
+  EJECUTIVO
+  MAITRE
+  ADMIN
+}
+
+// ============================================================
+// DOMINIO TICKETING PREMIUM (V2 - MULTI-MODELO)
+// ============================================================
+
+enum RoleName {
+  SUPERADMIN
+  COORDINATOR
+  SCANNER
+  WAITER
+  CONSUMER
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        RoleName @unique
+  description String?
+  createdAt   DateTime @default(now())
+  users       User[]
+
+  @@map("roles")
+}
+
+model User {
+  id                    String    @id @default(cuid())
+  email                 String    @unique
+  recoveryEmail         String?
+  name                  String?
+  phone                 String?
+  documentId            String?
+  birthYear             Int?
+  passwordHash          String?
+  tempPassword          String?
+  tempPasswordExpiresAt DateTime?
+  emailVerified         DateTime?
+  isActive              Boolean   @default(true)
+  roleId                String
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  role       Role          @relation(fields: [roleId], references: [id])
+  orders     Order[]       @relation("UserOrders")
+  tickets    Ticket[]      @relation("UserTickets")
+  scanLogs   ScanLog[]     @relation("ScannerUser")
+  auditLogs  AuditLog[]    @relation("AuditActor")
+  authTokens AuthToken[]
+  deliveries DeliveryLog[]
+
+  @@index([roleId])
+  @@index([email])
+  @@map("users")
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  userId    String
+  type      String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("auth_tokens")
+}
+
+model Venue {
+  id              String   @id @default(cuid())
+  name            String
+  capacity        Int
+  description     String?  @db.Text
+  referenceImages String[]
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  events          Event[]
+
+  @@map("venues")
+}
+
+// --- CATÁLOGO DE PRODUCTOS (Kermés, Estaciones, Extras) ---
+enum ProductCategory {
+  ENTRADA
+  FONDO
+  POSTRE
+  BEBIDA
+  COCTEL
+  SNACK
+  ADDON
+  ESTACION_FONDOS
+  ESTACION_POSTRES
+  ESTACION_PACHAMANCA
+  ESTACION_BEBIDAS
+}
+
+model CatalogItem {
+  id            String          @id @default(cuid())
+  name          String
+  category      ProductCategory
+  basePrice     Decimal         @db.Decimal(10, 2)
+  imageUrl      String?
+  description   String?         @db.Text
+  isActive      Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  eventProducts EventProduct[]
+
+  @@index([category, isActive])
+  @@map("catalog_items")
+}
+
+// --- EVENTOS ---
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  SOLD_OUT
+  FINISHED
+  CANCELLED
+}
+
+enum EventType {
+  CONCIERTO
+  BUFFET
+  KERMES
+  CORPORATIVO
+  FIESTA
+  TEATRO
+  EXPERIENCIA
+}
+
+// Define el modelo de negocio del evento
+enum AccessModel {
+  TICKETED // Vende tickets (con o sin menú incluido)
+  FREE_ENTRY // Entrada libre (Kermés, Festival de sopas)
+  RESERVATION // Reserva sin pago online (Desayuno buffet, reserva de mesa)
+}
+
+// Tipo de descuento del código público del evento.
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+// A qué ítems del pedido se aplica el descuento.
+enum DiscountAppliesTo {
+  TICKETS
+  ITEMS
+  BOTH
+}
+
+model Event {
+  id          String      @id @default(cuid())
+  slug        String      @unique
+  prefix      String?     @unique
+  // Código que desbloquea zonas e ítems con precios exclusivos para
+  // colaboradores. No es un descuento: es una llave de acceso.
+  collaboratorCode    String?
+  hasCollaboratorCode Boolean @default(false)
+  // Código de descuento público. Se aplica al subtotal del pedido según
+  // discountType (porcentaje o monto fijo) y discountAppliesTo.
+  discountCode           String?
+  hasPublicDiscountCode  Boolean @default(false)
+  discountType      DiscountType?
+  discountValue     Decimal?            @db.Decimal(10, 2)
+  discountAppliesTo DiscountAppliesTo   @default(BOTH)
+  title       String
+  description String      @db.Text
+  type        EventType   @default(CONCIERTO)
+  accessModel AccessModel @default(TICKETED)
+
+  // Reglas de pago configurables por evento.
+  allowFullPayment        Boolean @default(true)
+  allowCustomPayment      Boolean @default(true)
+  minCustomPaymentPercent Int     @default(20)
+  allowSplitPayment       Boolean @default(false)
+  // Reservar y pagar 100% en la puerta del evento.
+  allowPayAtEvent         Boolean @default(false)
+  // Si es false, Seguridad no valida el ticket; el Mozo es el único filtro.
+  requireSecurityScan     Boolean @default(true)
+  // Si es false, la orden no pasa por el Paso 1 de contabilidad: el
+  // admin/coordinador confirma el pago directamente (Paso único).
+  requireAccountingValidation Boolean @default(true)
+
+  coverImage      String?
+  posterImage     String?
+  bannerImage     String?
+  seatingMapImage String?
+
+  rulesText          String?  @db.Text
+  paymentInfo        String?  @db.Text
+  promoText          String?  @db.Text
+  termsText          String?  @db.Text
+  earlyPassInfo      String?  @db.Text
+  earlyPassPrice     Float?
+  phaseInfo          String?
+  spotifyPlaylistUrl String?
+  termsAndConditions String?  @db.Text
+  organizerInfo      String?
+  locationDetails    String?  @db.Text
+  experienceIncludes String?  @db.Text
+  menuDetails        String?  @db.Text
+  menuPdfUrl         String?
+  artists            String?  @db.Text
+  artistImage        String?
+  galleryImages      String[]
+  faqs               Json?
+  refundPolicy       String?  @db.Text
+  badge              String?
+
+  // Categorías/estaciones propias del evento y etiquetas personalizadas
+  // para las categorías del sistema (ej. "Bebidas y Cócteles").
+  customCategories String[] @default([])
+  categoryLabels   Json?
+
+  startsAt      DateTime
+  endsAt        DateTime
+  // Eventos de múltiples días / recurrentes (ej. Kermés de lunes a viernes).
+  isRecurring   Boolean   @default(false)
+  recurringDays String? // Ej: "Lunes a Viernes"
+  startTime     String? // Ej: "18:00"
+  endTime       String? // Ej: "23:30"
+  doorsOpen     String?
+  showTime      String?
+  scanStartTime DateTime?
+  scanEndTime   DateTime?
+
+  maxCapacity         Int
+  minAge              Int?
+  maxTicketsPerPerson Int?
+
+  venueId String?
+  venue   Venue?  @relation(fields: [venueId], references: [id])
+
+  status            EventStatus @default(DRAFT)
+  whatsappPhone     String?
+  coordinatorId     String?
+  isMaintenanceMode Boolean     @default(false)
+  lastReportSentAt  DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  zones         EventZone[]
+  products      EventProduct[]
+  inventories   EventInventory[]
+  orders        Order[]
+  capacityLogs  EventCapacityLog[]
+  inventoryLogs InventoryLog[]
+
+  @@index([status, startsAt])
+  @@index([venueId])
+  @@map("events")
+}
+
+// --- AUDITORÍA DE AMPLIACIÓN DE AFORO ---
+model EventCapacityLog {
+  id            String   @id @default(cuid())
+  eventId       String
+  addedCapacity Int
+  createdAt     DateTime @default(now())
+  // Fecha y hora exacta de Lima (America/Lima) para auditoría legible.
+  createdAtLima String?
+  adminId       String?
+
+  event Event @relation(fields: [eventId], references: [id])
+
+  @@index([eventId, createdAt])
+  @@map("event_capacity_logs")
+}
+
+// --- ZONAS / PAQUETES (Ticket + Menú Incluido + Preventa) ---
+model EventZone {
+  id          String  @id @default(cuid())
+  eventId     String
+  name        String
+  description String?
+  type        String  @default("ZONA")
+
+  price  Decimal @db.Decimal(10, 2) // Precio Regular
+  prices Json?
+  // Zona exclusiva para colaboradores: oculta para el público general.
+  isCollaboratorOnly Boolean @default(false)
+  // Precio especial visible solo al aplicar el código de colaborador.
+  collaboratorPrice  Decimal? @db.Decimal(10, 2)
+
+  // Preventa Automatizada
+  presalePrice  Decimal?  @db.Decimal(10, 2)
+  presaleEndsAt DateTime?
+
+  // Menú Incluido (Lo que ya viene con la entrada)
+  // Formato JSON: [{ name: "Aperitivo", description: "Cóctel..." }]
+  includedItems Json?
+
+  capacity  Int
+  soldCount Int      @default(0)
+  color     String?
+  order     Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event      Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+  tickets    Ticket[]
+
+  @@unique([eventId, name])
+  @@index([eventId])
+  @@index([eventId, isActive])
+  @@map("event_zones")
+}
+
+// --- PRODUCTOS / ESTACIONES (Para Kermés y Extras) ---
+model EventProduct {
+  id            String   @id @default(cuid())
+  eventId       String
+  catalogItemId String
+  customPrice   Decimal  @db.Decimal(10, 2)
+  // Precio especial para colaboradores (opcional).
+  collaboratorPrice Decimal? @db.Decimal(10, 2)
+  stock         Int?
+  isIncluded    Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  // Categoría/estación libre definida por evento (ej. "Estación de Kermés").
+  section       String?
+  // Nombre y descripción visibles SOLO en este evento. Si son null se usa
+  // el nombre/descripción del catálogo global.
+  customName        String?
+  customDescription String? @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  event       Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  catalogItem CatalogItem @relation(fields: [catalogItemId], references: [id])
+  orderItems  OrderItem[]
+
+  @@index([eventId])
+  @@map("event_products")
+}
+
+// --- INVENTARIO POR CATEGORÍA / ESTACIÓN ---
+// Permite definir stock inicial y controlar la disponibilidad real por
+// categoría del evento (ej. "Fondos: 50", "Bebidas: 120").
+model EventInventory {
+  id        String   @id @default(cuid())
+  eventId   String
+  // Categoría del evento (sección personalizada) o ProductCategory.
+  category  String
+  stock     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, category])
+  @@index([eventId])
+  @@map("event_inventory")
+}
+
+// --- AUDITORÍA DE AMPLIACIÓN DE STOCK / INVENTARIO ---
+// Registra cada reposición manual de un ítem de kermés (producto) o de una
+// categoría/estación (inventario), con su fecha y hora exacta.
+model InventoryLog {
+  id            String   @id @default(cuid())
+  eventId       String
+  // "CATEGORY" para EventInventory | "PRODUCT" para EventProduct.
+  targetType    String
+  category      String?
+  productId     String?
+  catalogItemId String?
+  addedStock    Int
+  createdAt     DateTime @default(now())
+  // Fecha y hora exacta de Lima (America/Lima) para auditoría legible.
+  createdAtLima String?
+  adminId       String?
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, createdAt])
+  @@map("inventory_logs")
+}
+
+// --- ÓRDENES ---
+enum OrderStatus {
+  PENDING
+  AWAITING_CONFIRMATION
+  PENDING_BALANCE // Adelanto 50% cobrado: falta saldo en puerta
+  PAID
+  FAILED
+  REFUNDED
+  CANCELLED
+  EXPIRED
+}
+
+enum OrderItemType {
+  TICKET
+  ADDON
+  PRODUCT
+}
+
+model Order {
+  id                    String      @id @default(cuid())
+  code                  String      @unique
+  userId                String?
+  eventId               String
+  status                OrderStatus @default(PENDING)
+  subtotal              Decimal     @db.Decimal(10, 2)
+  tax                   Decimal     @default(0) @db.Decimal(10, 2)
+  total                 Decimal     @db.Decimal(10, 2)
+  currency              String      @default("PEN")
+  // Marca la orden como comprada con el código de colaborador.
+  isCollaboratorOrder   Boolean     @default(false)
+  // Código aplicado (se conserva para auditoría aunque luego se edite).
+  appliedCode           String?
+  // Descuento aplicado al pedido (auditoría y reportes).
+  discountCode          String?
+  discountType          DiscountType?
+  discountValue         Decimal?      @db.Decimal(10, 2)
+  discountAmount        Decimal       @default(0) @db.Decimal(10, 2)
+  buyerName             String
+  buyerEmail            String
+  buyerPhone            String?
+  buyerDocument         String?
+  paymentMethod         String?
+  paymentRef            String?
+  proofImageUrl         String?
+  // Plan de pago: FULL (100%) | HALF (adelanto 50%, saldo en puerta)
+  paymentPlan           String      @default("FULL")
+  // Tipo de pago elegido en checkout: FULL | HALF | CUSTOM
+  paymentType           String      @default("FULL")
+  // Monto acordado para el primer pago (50% o monto personalizado).
+  initialPaymentAmount  Decimal?    @db.Decimal(10, 2)
+  // Monto efectivamente cobrado. Permite validar saldo en el escáner.
+  amountPaid            Decimal     @default(0) @db.Decimal(10, 2)
+  paidAt                DateTime?
+  confirmedById         String?
+  paymentValidatedAt    DateTime?
+  accountingValidatedAt DateTime?
+  refundedAt            DateTime?
+
+  expiresAt      DateTime?
+  notes          String?   @db.Text
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  idempotencyKey String?   @unique
+
+  user    User?       @relation("UserOrders", fields: [userId], references: [id], onDelete: SetNull)
+  event   Event       @relation(fields: [eventId], references: [id])
+  items   OrderItem[]
+  tickets Ticket[]
+  appliedCodes AppliedCode[]
+
+  @@index([userId])
+  @@index([eventId])
+  @@index([status])
+  @@index([code])
+  @@index([status, expiresAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                String        @id @default(cuid())
+  orderId           String
+  type              OrderItemType
+  zoneId            String?
+  productId         String?
+  quantity          Int           @default(1)
+  unitPrice         Decimal       @db.Decimal(10, 2)
+  subtotal          Decimal       @db.Decimal(10, 2)
+  deliveredQuantity Int           @default(0)
+  createdAt         DateTime      @default(now())
+
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  zone         EventZone?    @relation(fields: [zoneId], references: [id])
+  product      EventProduct? @relation(fields: [productId], references: [id])
+  deliveryLogs DeliveryLog[]
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+// --- AUDITORÍA DE CÓDIGOS APLICADOS ---
+// Guarda una copia histórica del código de colaborador usado en cada orden,
+// aunque el evento cambie o elimine su código después.
+model AppliedCode {
+  id        String   @id @default(cuid())
+  orderId   String
+  eventId   String
+  code      String
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([eventId])
+  @@map("applied_codes")
+}
+
+// --- TICKETS Y ACCESO ---
+enum TicketStatus {
+  VALID
+  USED
+  CANCELLED
+  TRANSFERRED
+}
+
+enum ScanType {
+  SECURITY
+  WAITER
+}
+
+model Ticket {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  qrPayload   String       @unique
+  orderId     String
+  zoneId      String
+  ownerUserId String?
+  ownerName   String
+  ownerEmail  String
+  status      TicketStatus @default(VALID)
+  scannedAt   DateTime?
+  scannedById String?
+  scanType    ScanType?
+  notes       String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  order    Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  zone     EventZone @relation(fields: [zoneId], references: [id])
+  owner    User?     @relation("UserTickets", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  scanLogs ScanLog[]
+
+  @@index([orderId])
+  @@index([zoneId])
+  @@index([status])
+  @@index([qrPayload])
+  @@map("tickets")
+}
+
+model ScanLog {
+  id          String   @id @default(cuid())
+  ticketId    String?
+  scannedById String
+  result      String
+  rawPayload  String   @db.Text
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  // Fecha y hora exacta de Lima (America/Lima) para reportes y auditoría.
+  createdAtLima String?
+  // Tipo de escaneo: SECURITY (puerta) o WAITER (mozo).
+  scanType      ScanType?
+  // Nombre del cliente validado, para la réplica a Google Sheets.
+  clientName    String?
+  // Snapshot legible de los consumos entregados/pendientes al momento del
+  // escaneo del mozo (ej. "2x Cerveza: 1/2 entregado").
+  itemsSummary  String? @db.Text
+
+  ticket    Ticket? @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  scannedBy User    @relation("ScannerUser", fields: [scannedById], references: [id])
+
+  @@index([ticketId])
+  @@index([scannedById])
+  @@index([createdAt])
+  @@map("scan_logs")
+}
+
+// --- CONTROL DE ENTREGAS PARCIALES (Mozos) ---
+model DeliveryLog {
+  id                String   @id @default(cuid())
+  orderItemId       String
+  waiterId          String
+  quantityDelivered Int
+  deliveredAt       DateTime @default(now())
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  waiter    User      @relation(fields: [waiterId], references: [id])
+
+  @@index([orderItemId])
+  @@index([waiterId])
+  @@map("delivery_logs")
+}
+
+// --- SOPORTE, AUDITORÍA Y COMUNICACIONES ---
+model EmailLog {
+  id        String    @id @default(cuid())
+  to        String
+  subject   String
+  template  String
+  status    String    @default("PENDING")
+  error     String?   @db.Text
+  resendId  String?
+  orderId   String?
+  ticketId  String?
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+
+  @@index([to])
+  @@index([status])
+  @@map("email_logs")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  actor     User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// --- COLA DE SINCRONIZACIÓN GOOGLE SHEETS ---
+enum SyncStatus {
+  PENDING
+  SYNCED
+  FAILED
+}
+
+model SheetSyncQueue {
+  id        String     @id @default(cuid())
+  orderId   String
+  payload   Json
+  status    SyncStatus @default(PENDING)
+  retries   Int        @default(0)
+  lastError String?    @db.Text
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([status])
+  @@index([orderId])
+  @@map("sheet_sync_queue")
+}
+
+// --- CMS DE CONTENIDO Y RESEÑAS ---
+model SiteContent {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  content     Json
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  @@map("site_content")
+}
+
+model GoogleReview {
+  id        String   @id @default(cuid())
+  author    String
+  photo     String?
+  rating    Int      @default(5)
+  text      String   @db.Text
+  time      String?
+  link      String?
+  isPinned  Boolean  @default(false)
+  isHidden  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isHidden, isPinned])
+  @@map("google_reviews")
+}

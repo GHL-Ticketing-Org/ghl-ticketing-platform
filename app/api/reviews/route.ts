@@ -1,89 +1,133 @@
 // app/api/reviews/route.ts
+// ============================================================
+// Reseñas para la web pública.
+//
+// Orden de resolución:
+//   1. Reseñas guardadas en la base (las fijadas primero).
+//   2. SerpAPI (Google Maps) si SERPAPI_KEY es válida.
+//   3. Testimonios propios (SAMPLE_REVIEWS) para no dejar la sección vacía.
+//
+// El campo `source` permite distinguir el origen ("database" | "google" |
+// "fallback" | "empty") y se usa en la home para no atribuir a Google Maps
+// los testimonios propios.
+// ============================================================
+
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import {
+  SAMPLE_REVIEWS,
+  avatarFor,
+  fetchSerpApiReviews,
+  getGoogleReviewsLink,
+} from "@/lib/google-reviews";
 
 export const dynamic = "force-dynamic";
 
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
+
+function averageRating(reviews: { rating: number }[]): number {
+  if (reviews.length === 0) return 0;
+  return Number(
+    (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1)
+  );
+}
+
 export async function GET() {
   try {
-    // 1. Consultar reseñas activas (no ocultas) en la base de datos
-    // Las que tienen isPinned = true salen primero
-    const dbReviews = await prisma.googleReview.findMany({
-      where: { isHidden: false },
-      orderBy: [
-        { isPinned: "desc" },
-        { createdAt: "desc" },
-      ],
-      take: 10,
-    });
+    // ── 1. Reseñas almacenadas ───────────────────────────────
+    const [dbReviews, dbTotal] = await Promise.all([
+      prisma.googleReview.findMany({
+        where: { isHidden: false },
+        orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
+        take: 10,
+      }),
+      prisma.googleReview.count({ where: { isHidden: false } }),
+    ]);
 
     if (dbReviews.length > 0) {
-      const avgRating =
-        dbReviews.reduce((sum, r) => sum + r.rating, 0) / dbReviews.length;
-
-      return NextResponse.json({
-        rating: Number(avgRating.toFixed(1)),
-        total: dbReviews.length,
-        reviews: dbReviews.map((r) => ({
-          id: r.id,
-          author: r.author,
-          photo:
-            r.photo ||
-            `https://ui-avatars.com/api/?name=${encodeURIComponent(
-              r.author || "G"
-            )}&background=0F4C81&color=fff`,
-          rating: r.rating,
-          text: r.text,
-          time: r.time || "Reciente",
-          isPinned: r.isPinned,
-          link:
-            r.link ||
-            "https://search.google.com/local/reviews?placeid=ChIJryx-QGtpXZER1zcM8A4mH0g",
-        })),
-      });
+      return NextResponse.json(
+        {
+          rating: averageRating(dbReviews),
+          total: dbTotal,
+          source: "database",
+          reviews: dbReviews.map((r) => ({
+            id: r.id,
+            author: r.author,
+            photo: r.photo || avatarFor(r.author),
+            rating: r.rating,
+            text: r.text,
+            time: r.time || "Reciente",
+            isPinned: r.isPinned,
+            link: r.link || getGoogleReviewsLink(),
+          })),
+        },
+        { headers: NO_STORE }
+      );
     }
 
-    // 2. Si no hay en DB, fallback a SerpApi si está configurado
-    const apiKey = process.env.SERPAPI_KEY;
-    if (apiKey) {
-      const placeId = "ChIJryx-QGtpXZER1zcM8A4mH0g";
-      const url = `https://serpapi.com/search.json?engine=google_maps_reviews&place_id=${placeId}&sort_by=newestFirst&hl=es&api_key=${apiKey}`;
-      const response = await fetch(url, { next: { revalidate: 3600 } });
-      if (response.ok) {
-        const data = await response.json();
-        const reviews = (data.reviews || [])
-          .filter((r: any) => r.rating >= 4 && r.snippet && r.snippet.length > 10)
-          .slice(0, 8)
-          .map((r: any) => ({
-            author: r.user?.name || "Huésped",
-            photo:
-              r.user?.thumbnail ||
-              `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                r.user?.name || "G"
-              )}&background=0F4C81&color=fff`,
-            rating: r.rating,
-            text: r.snippet,
-            time: r.date || "Reciente",
-            link:
-              r.link ||
-              "https://search.google.com/local/reviews?placeid=ChIJryx-QGtpXZER1zcM8A4mH0g",
-          }));
-
-        return NextResponse.json({
-          rating: data.place_info?.rating || 4.8,
-          total: data.place_info?.reviews || 100,
-          reviews,
-        });
+    // ── 2. SerpAPI (Google Maps) ─────────────────────────────
+    const apiKey = process.env.SERPAPI_KEY?.trim();
+    if (!apiKey) {
+      console.warn(
+        "[reviews] SERPAPI_KEY no está configurada: se usan testimonios propios."
+      );
+    } else {
+      try {
+        const google = await fetchSerpApiReviews(apiKey);
+        if (google.reviews.length > 0) {
+          return NextResponse.json(
+            {
+              rating: google.rating ?? averageRating(google.reviews),
+              total: google.total ?? google.reviews.length,
+              source: "google",
+              reviews: google.reviews,
+            },
+            { headers: NO_STORE }
+          );
+        }
+        console.warn(
+          "[reviews] SerpAPI respondió sin reseñas visibles (¿Place ID sin opiniones?)."
+        );
+      } catch (apiError: unknown) {
+        // Causa más habitual: SERPAPI_KEY inválida o sin cuota (HTTP 401/429).
+        console.error(
+          "[reviews] SerpAPI falló:",
+          (apiError as Error)?.message || apiError
+        );
       }
     }
 
-    return NextResponse.json({
-      rating: 4.9,
-      total: 50,
-      reviews: [],
-    });
-  } catch (error: any) {
-    console.error("Error reviews route:", error.message);
-    return NextResponse.json({ error: "Error al cargar reseñas" }, { status: 500 });
+    // ── 3. Testimonios propios (la sección nunca queda vacía) ─
+    if (process.env.GOOGLE_REVIEWS_ALLOW_SAMPLES !== "false") {
+      const reviews = SAMPLE_REVIEWS.map((review) => ({
+        ...review,
+        photo: review.photo || avatarFor(review.author),
+        link: review.link || getGoogleReviewsLink(),
+      }));
+
+      return NextResponse.json(
+        {
+          rating: averageRating(reviews),
+          total: reviews.length,
+          source: "fallback",
+          reviews,
+        },
+        { headers: NO_STORE }
+      );
+    }
+
+    return NextResponse.json(
+      { rating: null, total: 0, source: "empty", reviews: [] },
+      { headers: NO_STORE }
+    );
+  } catch (error: unknown) {
+    console.error(
+      "[reviews] Error al cargar reseñas:",
+      (error as Error)?.message || error
+    );
+    return NextResponse.json(
+      { error: "Error al cargar reseñas" },
+      { status: 500, headers: NO_STORE }
+    );
   }
 }
